@@ -1,0 +1,386 @@
+package dev.pvpanalysis.core.combat;
+
+import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.cost.CombatCostTracker;
+import dev.pvpanalysis.core.model.DamageKind;
+import dev.pvpanalysis.core.model.DisconnectReason;
+import dev.pvpanalysis.core.model.DisconnectStatus;
+import dev.pvpanalysis.core.model.ItemInfo;
+import dev.pvpanalysis.core.model.PlayerSnapshot;
+import dev.pvpanalysis.core.model.WeaponKind;
+import dev.pvpanalysis.core.technique.Technique;
+import dev.pvpanalysis.core.technique.TechniqueDetector;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+
+/**
+ * Tracks who is fighting whom. Server-thread only. Time is measured in server ticks passed to {@link #tick};
+ * sessions are closed at the end of a tick because some facts (crits) arrive after the killing blow.
+ */
+public final class CombatSessionManager {
+    private static final long NEVER = Long.MIN_VALUE / 2;
+
+    /**
+     * One damaging hit between two players.
+     *
+     * @param amount    health + absorption actually removed
+     * @param armorWear armour durability the victim lost to this hit
+     */
+    public record Hit(UUID attacker, UUID victim, double amount, DamageKind kind, ItemInfo weapon,
+                      double fallDistance, int armorWear) {
+    }
+
+    private final Supplier<PvpConfig> config;
+    private final TechniqueDetector detector;
+    private final Function<UUID, PlayerSnapshot> snapshots;
+    private final LongSupplier clock;
+    private final Function<UUID, List<ItemInfo>> killLogger;
+    private final Consumer<CombatSession> onStart;
+    private final Consumer<CombatSession> onEnd;
+
+    private final Set<CombatSession> sessions = new LinkedHashSet<>();
+    /** Only players whose combat tag is running. */
+    private final Map<UUID, CombatSession> tagged = new HashMap<>();
+    private final Map<UUID, Long> lastActivity = new HashMap<>();
+    private long now;
+
+    /** @param killLogger kills a combat logger (only with killOnCombatLog) and returns the loot that dropped */
+    public CombatSessionManager(Supplier<PvpConfig> config, TechniqueDetector detector,
+                                Function<UUID, PlayerSnapshot> snapshots, LongSupplier clock,
+                                Function<UUID, List<ItemInfo>> killLogger, Consumer<CombatSession> onStart, Consumer<CombatSession> onEnd) {
+        this.config = config;
+        this.detector = detector;
+        this.snapshots = snapshots;
+        this.clock = clock;
+        this.killLogger = killLogger;
+        this.onStart = onStart;
+        this.onEnd = onEnd;
+    }
+
+    public long now() {
+        return now;
+    }
+
+    public boolean isInCombat(UUID player) {
+        ParticipantState p = active(player);
+        return p != null && p.status == ParticipantState.Status.ACTIVE && !expired(p);
+    }
+
+    public Collection<CombatSession> sessions() {
+        return List.copyOf(sessions);
+    }
+
+    private ParticipantState active(UUID player) {
+        CombatSession s = tagged.get(player);
+        return s == null ? null : s.participants.get(player);
+    }
+
+    private boolean expired(ParticipantState p) {
+        // Reads the live config, so a timeout change applies to running fights at once
+        return now - p.lastHitTick > config.get().combatTimeoutSeconds * 20L;
+    }
+
+    /** Own movement, look, item use or attack. Used only for the AFK check. */
+    public void onActivity(UUID player) {
+        lastActivity.put(player, now);
+    }
+
+    private boolean recentlyActive(UUID player) {
+        return now - lastActivity.getOrDefault(player, NEVER) <= config.get().afkSeconds * 20;
+    }
+
+    public void onHit(Hit hit) {
+        if (hit.attacker().equals(hit.victim()) || !(hit.amount() > 0)) return;
+        onActivity(hit.attacker());
+
+        boolean created = !tagged.containsKey(hit.attacker()) && !tagged.containsKey(hit.victim());
+        CombatSession session = sessionFor(hit.attacker(), hit.victim());
+        ParticipantState a = join(session, hit.attacker());
+        ParticipantState v = join(session, hit.victim());
+        if (created) a.initiator = true;
+        session.touch(now, clock.getAsLong());
+
+        a.lastHitTick = v.lastHitTick = now;
+        a.notAfk = true;
+        v.notAfk |= recentlyActive(v.uuid);
+        v.lastAttacker = a.uuid;
+
+        a.dealt += hit.amount();
+        a.dealtThisLife += hit.amount();
+        v.taken += hit.amount();
+        a.damageTo.merge(v.uuid, hit.amount(), Double::sum);
+        v.damageFromThisLife.merge(a.uuid, hit.amount(), Double::sum);
+        v.armorWear += hit.armorWear();
+        v.combo = 0;
+
+        boolean maceSmash = hit.weapon().weaponKind() == WeaponKind.MACE
+                && hit.fallDistance() > config.get().techniques.minSlamFallDistance;
+        switch (hit.kind()) {
+            case MELEE -> {
+                a.meleeHits++;
+                a.combo++;
+                a.maxCombo = Math.max(a.maxCombo, a.combo);
+                if (a.combo == 3) a.addTechniques(List.of(Technique.COMBO));
+                if (hit.weapon().weaponKind() == WeaponKind.MACE) a.maceDamage += hit.amount();
+                if (maceSmash) a.burstTo.merge(v.uuid, hit.amount(), Double::sum);
+            }
+            case RANGED -> {
+                a.rangedDamage += hit.amount();
+                if (a.lastRangedHitTick != now) { // multishot/piercing count once
+                    a.lastRangedHitTick = now;
+                    a.rangedHits++;
+                }
+            }
+            case CRYSTAL, ANCHOR -> {
+                a.explosionDamage += hit.amount();
+                a.burstTo.merge(v.uuid, hit.amount(), Double::sum);
+            }
+            case OTHER -> {
+            }
+        }
+        // A shield break right before the first damage happened outside the session: credit it now
+        if (created && detector.recentlyDisabledShield(a.uuid, v.uuid, now)) a.shieldsDisabled++;
+        a.addTechniques(detector.onHit(a.uuid, v.uuid, now, hit.kind(), hit.weapon(), hit.fallDistance()));
+
+        if (created) onStart.accept(session);
+    }
+
+    public void onCrit(UUID attacker, UUID victim) {
+        ParticipantState a = inSessionWith(attacker, victim);
+        if (a == null) return;
+        a.crits++;
+        a.addTechniques(detector.onCrit(attacker, victim, now));
+    }
+
+    /** A hit fully absorbed by a shield: keeps an existing fight alive but never starts one. */
+    public void onShieldHit(UUID attacker, UUID victim, boolean disabled, WeaponKind weapon) {
+        onActivity(attacker);
+        onActivity(victim); // holding a shield up is using an item
+        if (disabled) detector.onShieldDisabled(attacker, victim, now, weapon);
+        ParticipantState a = inSessionWith(attacker, victim);
+        if (a == null) return;
+        ParticipantState v = tagged.get(attacker).participants.get(victim);
+        a.lastHitTick = v.lastHitTick = now;
+        v.lastAttacker = attacker;
+        v.notAfk = true;
+        a.combo = 0;
+        if (disabled) a.shieldsDisabled++;
+    }
+
+    /** The attacker's state when both players are tagged in the same fight (the victim may have just died). */
+    private ParticipantState inSessionWith(UUID attacker, UUID victim) {
+        CombatSession s = tagged.get(attacker);
+        return s != null && s.participants.containsKey(victim) ? s.participants.get(attacker) : null;
+    }
+
+    public void onSlotSwap(UUID player, ItemInfo from, ItemInfo to) {
+        onActivity(player);
+        List<Technique> found = detector.onSlotSwap(player, now, from, to);
+        ParticipantState p = active(player);
+        if (p != null) p.addTechniques(found);
+    }
+
+    public void onShot(UUID player) {
+        onActivity(player);
+        ParticipantState p = active(player);
+        if (p == null || p.lastShotTick == now) return;
+        p.lastShotTick = now;
+        p.rangedShots++;
+    }
+
+    public void onItemUsed(UUID player, String itemId) {
+        onActivity(player);
+        if (itemId.equals("minecraft:wind_charge")) detector.onWindCharge(player, now);
+        ParticipantState p = active(player);
+        if (p != null && CombatCostTracker.isConsumable(itemId)) p.consumables.merge(itemId, 1, Integer::sum);
+    }
+
+    /** @param directAttacker the player whose damage popped the totem, or null for fall/lava/etc. */
+    public void onTotemPop(UUID player, UUID directAttacker) {
+        CombatSession s = tagged.get(player);
+        if (s == null) return;
+        ParticipantState p = s.participants.get(player);
+        p.totemsPopped++;
+        p.consumables.merge(CombatCostTracker.TOTEM, 1, Integer::sum);
+        ParticipantState by = s.participants.get(creditedAttacker(p, directAttacker));
+        if (by != null) by.poppedTotemOf.add(player);
+    }
+
+    private static UUID creditedAttacker(ParticipantState victim, UUID direct) {
+        return direct != null && victim.damageFromThisLife.containsKey(direct) ? direct : victim.lastAttacker;
+    }
+
+    /** @param lostItems everything dropped on death (empty with keepInventory) */
+    public void onDeath(UUID player, UUID directAttacker, List<ItemInfo> lostItems) {
+        if (!isInCombat(player)) return;
+        defeat(player, directAttacker, false, lostItems);
+        tagged.get(player).touch(now, clock.getAsLong());
+        tagged.remove(player);
+    }
+
+    /**
+     * Player quit. Running away from a real fight is an automatic defeat; after a lost connection the verdict waits
+     * for combatLogGraceSeconds.
+     */
+    public void onQuit(UUID player, DisconnectReason reason) {
+        if (isInCombat(player)) {
+            CombatSession s = tagged.get(player);
+            ParticipantState p = s.participants.get(player);
+            p.disconnectReason = reason;
+            p.disconnectTick = now;
+            p.notAfk |= recentlyActive(player);
+            if (!isCombatLog(s, p)) {
+                leaveUnpunished(p);
+            } else if (reason == DisconnectReason.TIMEOUT) {
+                p.status = ParticipantState.Status.DISCONNECTED;
+                p.disconnectStatus = null;
+            } else {
+                s.touch(now, clock.getAsLong());
+                punish(p);
+            }
+        }
+        lastActivity.remove(player);
+        detector.forget(player);
+    }
+
+    private boolean isCombatLog(CombatSession s, ParticipantState p) {
+        PvpConfig c = config.get();
+        if (p.disconnectReason == DisconnectReason.KICK || p.disconnectReason == DisconnectReason.SERVER_SHUTDOWN
+                || p.disconnectReason == DisconnectReason.TIMEOUT && c.ignoreTimeoutCombatLog) return false;
+        boolean opponentPresent = s.opponentsOf(p.uuid).stream()
+                .anyMatch(o -> s.participants.get(o).status == ParticipantState.Status.ACTIVE);
+        double taken = p.damageFromThisLife.values().stream().mapToDouble(Double::doubleValue).sum();
+        return opponentPresent
+                && (p.dealtThisLife > 0 && taken > 0 || p.dealtThisLife + taken >= c.combatLogMinDamage);
+    }
+
+    private void leaveUnpunished(ParticipantState p) {
+        p.status = ParticipantState.Status.LEFT;
+        p.disconnectStatus = DisconnectStatus.NOT_PENALIZED;
+        tagged.remove(p.uuid);
+    }
+
+    private void punish(ParticipantState p) {
+        p.combatLogged = true;
+        p.disconnectStatus = DisconnectStatus.COMBAT_LOG;
+        defeat(p.uuid, null, true, config.get().killOnCombatLog ? killLogger.apply(p.uuid) : List.of());
+        tagged.remove(p.uuid);
+    }
+
+    /** Player joined. Coming back in time cancels the penalty and resumes the combat tag where it stopped. */
+    public void onJoin(UUID player) {
+        if (!isAwaitingReturn(player)) return;
+        ParticipantState p = active(player);
+        p.status = ParticipantState.Status.ACTIVE;
+        p.disconnectStatus = DisconnectStatus.TIMEOUT_RECOVERED;
+        p.lastHitTick = Math.min(now, p.lastHitTick + now - p.disconnectTick);
+    }
+
+    /** True while a player with a lost connection may still come back without a penalty. */
+    public boolean isAwaitingReturn(UUID player) {
+        ParticipantState p = active(player);
+        return p != null && p.status == ParticipantState.Status.DISCONNECTED;
+    }
+
+    private void checkReturn(ParticipantState p) {
+        PvpConfig c = config.get();
+        if (c.ignoreTimeoutCombatLog) leaveUnpunished(p);
+        else if (now - p.disconnectTick >= c.combatLogGraceSeconds * 20L) punish(p);
+    }
+
+    private void defeat(UUID player, UUID directAttacker, boolean combatLog, List<ItemInfo> lostItems) {
+        CombatSession s = tagged.get(player);
+        ParticipantState v = s.participants.get(player);
+        UUID killer = creditedAttacker(v, directAttacker);
+        Map<UUID, Double> shares = new HashMap<>();
+        double total = v.damageFromThisLife.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (total > 0) v.damageFromThisLife.forEach((k, d) -> shares.put(k, d / total));
+        else if (killer != null) shares.put(killer, 1.0); // victim never took damage (attacker-only participant)
+        v.notAfk |= recentlyActive(player);
+        v.damageFromThisLife.clear();
+        v.dealtThisLife = 0;
+        v.status = ParticipantState.Status.DEFEATED;
+        v.defeats++;
+        v.combo = 0;
+        v.lostItems.addAll(lostItems);
+        s.defeats.add(new Defeat(player, killer, combatLog, shares));
+    }
+
+    /** End of server tick: expire tags and close finished sessions. */
+    public void tick(long tick) {
+        for (CombatSession s : List.copyOf(sessions)) {
+            for (ParticipantState p : s.participants.values()) {
+                if (p.status == ParticipantState.Status.ACTIVE && expired(p)) {
+                    p.status = ParticipantState.Status.LEFT;
+                    tagged.remove(p.uuid);
+                }
+                if (p.status == ParticipantState.Status.DISCONNECTED) checkReturn(p);
+            }
+            if (!s.isWaiting() && !s.hasActiveConflict()) close(s);
+        }
+        now = tick;
+    }
+
+    /** Server is stopping: close everything without counting the mass disconnect as combat logging. */
+    public void closeAll() {
+        for (CombatSession s : List.copyOf(sessions)) {
+            for (ParticipantState p : s.participants.values()) {
+                if (p.status == ParticipantState.Status.ACTIVE) p.disconnectReason = DisconnectReason.SERVER_SHUTDOWN;
+                else if (p.status != ParticipantState.Status.DISCONNECTED) continue;
+                leaveUnpunished(p);
+            }
+            close(s);
+        }
+    }
+
+    private void close(CombatSession s) {
+        sessions.remove(s);
+        for (UUID id : s.participants.keySet()) tagged.remove(id, s);
+        onEnd.accept(s);
+    }
+
+    private CombatSession sessionFor(UUID attacker, UUID victim) {
+        CombatSession a = tagged.get(attacker);
+        CombatSession v = tagged.get(victim);
+        if (a == null && v == null) {
+            CombatSession s = new CombatSession(now, clock.getAsLong());
+            sessions.add(s);
+            return s;
+        }
+        if (a == null || a == v) return v;
+        if (v == null) return a;
+        return a.startTick <= v.startTick ? merge(a, v) : merge(v, a);
+    }
+
+    private CombatSession merge(CombatSession into, CombatSession from) {
+        sessions.remove(from);
+        for (ParticipantState p : new ArrayList<>(from.participants.values())) {
+            ParticipantState existing = into.participants.get(p.uuid);
+            if (existing == null) into.participants.put(p.uuid, p);
+            else existing.absorb(p);
+            tagged.replace(p.uuid, from, into);
+        }
+        into.defeats.addAll(from.defeats);
+        return into;
+    }
+
+    private ParticipantState join(CombatSession session, UUID player) {
+        ParticipantState p = session.participants.computeIfAbsent(player,
+                id -> new ParticipantState(id, snapshots.apply(id)));
+        // Primed TNT may still deal damage for someone whose connection was lost
+        if (p.status != ParticipantState.Status.DISCONNECTED) p.status = ParticipantState.Status.ACTIVE;
+        tagged.put(player, session);
+        return p;
+    }
+}

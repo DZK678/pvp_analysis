@@ -1,0 +1,23 @@
+package dev.pvpanalysis.fabric.gametest;
+
+import dev.pvpanalysis.gametest.PvpScenarios;
+import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+
+public final class FabricPvpTests implements FabricGameTest {
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void duel(GameTestHelper h) {
+        PvpScenarios.duel(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void anchorAndCombatLog(GameTestHelper h) {
+        PvpScenarios.anchorAndCombatLog(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", batch = "disconnects", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void disconnects(GameTestHelper h) {
+        PvpScenarios.disconnects(h);
+    }
+}

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "pvp_analysis_gametest",
+  "version": "1.0.0",
+  "name": "PvP Analysis game tests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": ["dev.pvpanalysis.fabric.gametest.FabricPvpTests"]
+  }
+}

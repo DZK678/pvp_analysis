@@ -1,0 +1,89 @@
+package dev.pvpanalysis.core.model;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+
+/** One finished fight: a line of fights_history.jsonl and the webhook payload. Serialised in snake_case. */
+public final class FightRecord {
+    public UUID fightId;
+    /** When the fight was closed, epoch millis. Never decreases down the history file. */
+    public long timestamp;
+    public long startedAt;
+    public double durationSeconds;
+    /** "1v1" or "group". */
+    public String type;
+    /** True when the fight passed validation and counted for at least one rating. */
+    public boolean valid;
+    public List<Participant> participants = new ArrayList<>();
+
+    public Participant participant(UUID uuid) {
+        for (Participant p : participants) {
+            if (p.uuid.equals(uuid)) return p;
+        }
+        return null;
+    }
+
+    public static final class Participant {
+        public UUID uuid;
+        public String name;
+        public Outcome outcome;
+        public boolean initiator;
+        public boolean afk;
+        public boolean combatLogged;
+        /** Absent when the player stayed until the end. After several disconnects, the last one. */
+        public DisconnectReason disconnectReason;
+        public DisconnectStatus disconnectStatus;
+        /** Last attacker when this player was defeated. */
+        public UUID defeatedBy;
+        public int kills;
+        /** True when every opponent was on the anti-farm cooldown. */
+        public boolean repeatOpponent;
+        public boolean eloCounted;
+        public boolean skillCounted;
+
+        public double damageDealt;
+        public double damageTaken;
+        /** Share of all player damage dealt in this fight, 0..1. */
+        public double damageShare;
+        public Map<UUID, Double> damageTo = new TreeMap<>();
+        public int meleeHits;
+        public int crits;
+        public double critRate;
+        public int maxCombo;
+        public int shieldsDisabled;
+        public int rangedShots;
+        public int rangedHits;
+        public double rangedAccuracy;
+        public Map<String, Integer> techniques = new TreeMap<>();
+        public Map<String, Double> fightStyle = new TreeMap<>();
+        public CombatStyleProfile style;
+
+        public List<ItemInfo> gear = List.of();
+        public double gearValue;
+        public Map<String, Integer> consumables = new TreeMap<>();
+        public int totemsPopped;
+        public int armorWear;
+        public double consumedValue;
+        public List<LostItem> lostLoot = new ArrayList<>();
+        public double lostLootValue;
+
+        public double fightScore;
+        public double skillBefore;
+        public double skillAfter;
+        public double eloBefore;
+        public double eloAfter;
+    }
+
+    public static final class LostItem {
+        public String id;
+        public int count;
+        public double value;
+
+        public LostItem(String id) {
+            this.id = id;
+        }
+    }
+}

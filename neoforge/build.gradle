@@ -1,0 +1,47 @@
+plugins {
+    id 'net.neoforged.moddev'
+}
+
+// Common code is compiled into the mod jar
+sourceSets.main {
+    java.srcDir project(':common').file('src/main/java')
+    resources.srcDir project(':common').file('src/main/resources')
+}
+
+// In-game tests (not shipped): ./gradlew :neoforge:runGameTest
+sourceSets {
+    gametest {
+        java.srcDir project(':common').file('src/gametest/java')
+        resources.srcDir project(':common').file('src/gametest/resources')
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
+neoForge {
+    version = neoforge_version
+    mods {
+        pvp_analysis {
+            sourceSet sourceSets.main
+        }
+        // Same mod plus the game tests
+        pvp_analysis_dev {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.gametest
+        }
+    }
+    runs {
+        server {
+            server()
+            loadedMods = [mods.pvp_analysis]
+            gameDirectory = project.file('run')
+        }
+        gameTest {
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gametest
+            loadedMods = [mods.pvp_analysis_dev]
+            gameDirectory = project.file('build/gametest')
+            systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+        }
+    }
+}

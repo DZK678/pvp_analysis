@@ -1,0 +1,151 @@
+package dev.pvpanalysis.core;
+
+import com.google.gson.JsonObject;
+import dev.pvpanalysis.Constants;
+import dev.pvpanalysis.core.combat.CombatSession;
+import dev.pvpanalysis.core.combat.CombatSessionManager;
+import dev.pvpanalysis.core.combat.ParticipantState;
+import dev.pvpanalysis.core.config.ConfigManager;
+import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.cost.CombatCostTracker;
+import dev.pvpanalysis.core.export.DossierBuilder;
+import dev.pvpanalysis.core.export.WebhookExporter;
+import dev.pvpanalysis.core.model.FightRecord;
+import dev.pvpanalysis.core.model.ItemInfo;
+import dev.pvpanalysis.core.model.PlayerProfile;
+import dev.pvpanalysis.core.model.PlayerSnapshot;
+import dev.pvpanalysis.core.rating.FightProcessor;
+import dev.pvpanalysis.core.rating.SoftEloCalculator;
+import dev.pvpanalysis.core.storage.StorageManager;
+import dev.pvpanalysis.core.technique.TechniqueDetector;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+
+/** Wires the whole mod together for one running server. */
+public final class PvpAnalysis {
+    private static final long DAY = 86_400_000L;
+    private static final int DECAY_INTERVAL_TICKS = 20 * 60 * 10;
+
+    public final ConfigManager config;
+    public final StorageManager storage;
+    public final CombatSessionManager sessions;
+    public final WebhookExporter webhook;
+    private final FightProcessor processor;
+    private final LongSupplier clock;
+    private final BiConsumer<UUID, String> notifier;
+
+    /**
+     * @param snapshots name and gear of an online player
+     * @param killLogger kills a combat logger and returns the dropped loot; only called with killOnCombatLog
+     * @param notifier  sends a chat message to a player; only called when silentTracking is off
+     */
+    public PvpAnalysis(Path configFile, Path dataDir, LongSupplier clock,
+                       Function<UUID, PlayerSnapshot> snapshots, Function<UUID, List<ItemInfo>> killLogger,
+                       BiConsumer<UUID, String> notifier) throws IOException {
+        this.clock = clock;
+        this.notifier = notifier;
+        config = new ConfigManager(configFile);
+        config.load();
+        storage = new StorageManager(dataDir);
+        storage.load();
+        webhook = new WebhookExporter(config::get);
+        processor = new FightProcessor(new CombatCostTracker(config::get),
+                (id, name) -> storage.getOrCreate(id, name, config.get().eloStart));
+        sessions = new CombatSessionManager(config::get, new TechniqueDetector(config::get), snapshots, clock,
+                killLogger, this::onFightStart, this::onFightEnd);
+        recomputeAll();
+        applyDecay();
+    }
+
+    public void tick(long tick) {
+        sessions.tick(tick);
+        if (tick % DECAY_INTERVAL_TICKS == 0) applyDecay();
+    }
+
+    public void close() {
+        sessions.closeAll();
+        storage.close();
+    }
+
+    /** @return an error message, or null on success */
+    public String setConfig(String key, String value) {
+        String error = config.set(key, value);
+        if (error == null && key.startsWith("skill")) recomputeAll();
+        return error;
+    }
+
+    private void recomputeAll() {
+        for (PlayerProfile p : storage.profiles()) FightProcessor.recompute(p, config.get());
+    }
+
+    private void onFightStart(CombatSession session) {
+        if (config.get().silentTracking) return;
+        for (ParticipantState p : session.participants()) notifier.accept(p.uuid, "§7[PvP] §fБій розпочато");
+    }
+
+    private void onFightEnd(CombatSession session) {
+        PvpConfig c = config.get();
+        FightRecord record = processor.process(session, c, clock.getAsLong());
+        storage.append(record);
+        for (FightRecord.Participant p : record.participants) storage.save(storage.profile(p.uuid));
+        if (record.valid) webhook.sendFight(record);
+        if (c.silentTracking) return;
+        for (FightRecord.Participant p : record.participants) {
+            notifier.accept(p.uuid, String.format(java.util.Locale.ROOT,
+                    "§7[PvP] §fБій завершено: Ело %+.1f, Скіл %+.1f%s", p.eloAfter - p.eloBefore,
+                    p.skillAfter - p.skillBefore, record.valid ? "" : " §7(не зараховано)"));
+        }
+    }
+
+    private void applyDecay() {
+        PvpConfig c = config.get();
+        long now = clock.getAsLong();
+        for (PlayerProfile p : storage.profiles()) {
+            long inactiveFrom = p.lastFightAt + c.eloDecayAfterDays * DAY;
+            long from = Math.max(inactiveFrom, p.lastDecayAt);
+            if (!c.eloDecayEnabled) {
+                // Keep the marker fresh so enabling decay later is not retroactive
+                p.lastDecayAt = now;
+                continue;
+            }
+            if (p.lastFightAt == 0 || now <= from) continue;
+            double decayed = SoftEloCalculator.decay(p.elo, (double) (now - from) / DAY, c);
+            p.lastDecayAt = now;
+            if (decayed != p.elo) {
+                p.elo = decayed;
+                storage.save(p);
+            }
+        }
+    }
+
+    public List<PlayerProfile> top(boolean byElo) {
+        PvpConfig c = config.get();
+        Comparator<PlayerProfile> order = Comparator.comparingDouble(p -> byElo ? p.elo : p.skill);
+        return storage.profiles().stream().filter(p -> p.validFights >= c.minFightsForTop)
+                .sorted(order.reversed()).limit(c.topSize).toList();
+    }
+
+    /** Builds the dossier, writes it to disk and posts it to the webhook when enabled. */
+    public CompletableFuture<Path> exportDossier(PlayerProfile profile, int days) {
+        long now = clock.getAsLong();
+        // Copied on the calling thread: the profile keeps changing while history is read
+        PlayerProfile copy = StorageManager.GSON.fromJson(StorageManager.GSON.toJson(profile), PlayerProfile.class);
+        return storage.fightsSince(profile.uuid, now - days * DAY).thenApply(fights -> {
+            JsonObject dossier = DossierBuilder.build(copy, fights, days, now);
+            Path file = storage.dossierFile(copy.uuid, days);
+            storage.saveDossier(file, dossier);
+            webhook.sendDossier(dossier);
+            return file;
+        }).whenComplete((f, e) -> {
+            if (e != null) Constants.LOG.error("Dossier export failed", e);
+        });
+    }
+}

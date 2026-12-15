@@ -1,0 +1,27 @@
+package dev.pvpanalysis.neoforge.gametest;
+
+import dev.pvpanalysis.Constants;
+import dev.pvpanalysis.gametest.PvpScenarios;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(Constants.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class NeoForgePvpTests {
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void duel(GameTestHelper h) {
+        PvpScenarios.duel(h);
+    }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void anchorAndCombatLog(GameTestHelper h) {
+        PvpScenarios.anchorAndCombatLog(h);
+    }
+
+    @GameTest(template = "arena", batch = "disconnects", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void disconnects(GameTestHelper h) {
+        PvpScenarios.disconnects(h);
+    }
+}

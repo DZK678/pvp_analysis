@@ -1,0 +1,220 @@
+package dev.pvpanalysis.core.rating;
+
+import dev.pvpanalysis.core.combat.CombatSession;
+import dev.pvpanalysis.core.combat.Defeat;
+import dev.pvpanalysis.core.combat.FightValidator;
+import dev.pvpanalysis.core.combat.ParticipantState;
+import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.cost.CombatCostTracker;
+import dev.pvpanalysis.core.model.FightRecord;
+import dev.pvpanalysis.core.model.FightSample;
+import dev.pvpanalysis.core.model.Outcome;
+import dev.pvpanalysis.core.model.PlayerProfile;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.BiFunction;
+
+/** Turns a finished session into a {@link FightRecord} and applies it to the players' profiles. */
+public final class FightProcessor {
+    private static final int MAX_STORED_SAMPLES = 400;
+
+    private final CombatCostTracker costs;
+    private final BiFunction<UUID, String, PlayerProfile> profiles;
+
+    public FightProcessor(CombatCostTracker costs, BiFunction<UUID, String, PlayerProfile> profiles) {
+        this.costs = costs;
+        this.profiles = profiles;
+    }
+
+    public FightRecord process(CombatSession session, PvpConfig c, long nowMillis) {
+        FightValidator.Result validation = FightValidator.validate(session, c);
+        Map<UUID, PlayerProfile> byId = new HashMap<>();
+        for (ParticipantState p : session.participants()) {
+            PlayerProfile profile = profiles.apply(p.uuid, p.name);
+            profile.name = p.name;
+            byId.put(p.uuid, profile);
+        }
+        Map<UUID, Double> eloChange = eloChanges(session, validation.eloEligible(), byId, c, nowMillis);
+
+        FightRecord record = new FightRecord();
+        record.fightId = session.id;
+        record.timestamp = nowMillis;
+        record.startedAt = session.startMillis;
+        record.durationSeconds = session.durationSeconds();
+        record.type = session.participants().size() == 2 ? "1v1" : "group";
+        record.valid = !validation.eloEligible().isEmpty();
+
+        double totalDamage = session.participants().stream().mapToDouble(p -> p.dealt).sum();
+        for (ParticipantState p : session.participants()) {
+            PlayerProfile profile = byId.get(p.uuid);
+            Set<UUID> opponents = session.opponentsOf(p.uuid);
+            FightRecord.Participant r = describe(session, p, totalDamage);
+            r.repeatOpponent = !opponents.isEmpty()
+                    && opponents.stream().allMatch(o -> onCooldown(profile, o, c, nowMillis));
+            r.eloBefore = round(profile.elo);
+            r.skillBefore = round(profile.skill);
+
+            if (eloChange.containsKey(p.uuid)) {
+                r.eloCounted = true;
+                profile.elo = Math.max(0, profile.elo + eloChange.get(p.uuid));
+                profile.peakElo = Math.max(profile.peakElo, profile.elo);
+            }
+            // A combat logger who was not killed in-game pays with Elo only
+            boolean eloOnly = p.combatLogged && !c.killOnCombatLog;
+            FightSample sample = sample(p, r, nowMillis, c);
+            r.fightScore = round(SkillCalculator.fightScore(sample, c));
+            if (validation.valid().contains(p.uuid) && !eloOnly) {
+                r.skillCounted = true;
+                addSample(profile, sample, c);
+            }
+            if (validation.eloEligible().contains(p.uuid)) countFight(profile, r, nowMillis);
+
+            r.eloAfter = round(profile.elo);
+            r.skillAfter = round(profile.skill);
+            r.style = profile.style;
+            record.participants.add(r);
+        }
+        startCooldowns(session, validation.eloEligible(), byId, c, nowMillis);
+        return record;
+    }
+
+    /** Elo changes from pre-fight ratings; players whose rating is not affected are absent. */
+    private Map<UUID, Double> eloChanges(CombatSession s, Set<UUID> eligible, Map<UUID, PlayerProfile> profiles,
+                                         PvpConfig c, long now) {
+        Map<UUID, Double> gains = new HashMap<>();
+        Map<UUID, Double> losses = new HashMap<>();
+        for (Defeat d : s.defeats()) {
+            if (!eligible.contains(d.victim())) continue;
+            PlayerProfile loser = profiles.get(d.victim());
+            double loserGear = costs.valueOf(s.participant(d.victim()).gear);
+            for (Map.Entry<UUID, Double> e : d.damageShares().entrySet()) {
+                PlayerProfile winner = profiles.get(e.getKey());
+                if (winner == null || !eligible.contains(e.getKey()) || onCooldown(loser, e.getKey(), c, now)) continue;
+                double gear = SoftEloCalculator.gearFactor(
+                        costs.valueOf(s.participant(e.getKey()).gear), loserGear, c);
+                gains.merge(e.getKey(),
+                        SoftEloCalculator.gain(winner.elo, loser.elo, e.getValue(), gear, c), Double::sum);
+                losses.merge(d.victim(),
+                        SoftEloCalculator.loss(loser.elo, winner.elo, e.getValue(), gear, c), Double::sum);
+            }
+        }
+        Map<UUID, Double> result = new HashMap<>(gains);
+        losses.forEach((id, loss) -> result.merge(id, -SoftEloCalculator.capLoss(loss, c), Double::sum));
+        return result;
+    }
+
+    private FightRecord.Participant describe(CombatSession s, ParticipantState p, double totalDamage) {
+        FightRecord.Participant r = new FightRecord.Participant();
+        r.uuid = p.uuid;
+        r.name = p.name;
+        r.initiator = p.initiator;
+        r.afk = !p.notAfk;
+        r.combatLogged = p.combatLogged;
+        r.disconnectReason = p.disconnectReason;
+        r.disconnectStatus = p.disconnectStatus;
+        boolean contributed = false;
+        for (Defeat d : s.defeats()) {
+            if (d.victim().equals(p.uuid)) r.defeatedBy = d.killer();
+            if (p.uuid.equals(d.killer())) r.kills++;
+            contributed |= d.damageShares().containsKey(p.uuid);
+        }
+        r.outcome = p.defeats > 0 ? Outcome.LOSS : contributed ? Outcome.WIN : Outcome.DRAW;
+
+        r.damageDealt = round(p.dealt);
+        r.damageTaken = round(p.taken);
+        r.damageShare = totalDamage <= 0 ? 0 : StyleCalculator.round(p.dealt / totalDamage);
+        p.damageTo.forEach((k, v) -> r.damageTo.put(k, round(v)));
+        r.meleeHits = p.meleeHits;
+        r.crits = p.crits;
+        r.critRate = StyleCalculator.round(SkillCalculator.critRate(p));
+        r.maxCombo = p.maxCombo;
+        r.shieldsDisabled = p.shieldsDisabled;
+        r.rangedHits = p.rangedHits;
+        r.rangedShots = Math.max(p.rangedShots, p.rangedHits);
+        r.rangedAccuracy = StyleCalculator.round(SkillCalculator.rangedAccuracy(p));
+        p.techniques.forEach((k, v) -> r.techniques.put(k.name().toLowerCase(java.util.Locale.ROOT), v));
+        r.fightStyle = StyleCalculator.fightStyle(p, s.durationSeconds());
+
+        r.gear = p.gear;
+        r.gearValue = round(costs.valueOf(p.gear));
+        r.consumables.putAll(p.consumables);
+        r.totemsPopped = p.totemsPopped;
+        r.armorWear = p.armorWear;
+        r.consumedValue = round(costs.consumedValue(p.consumables, p.armorWear));
+        r.lostLoot = costs.priceLoot(p.lostItems);
+        r.lostLootValue = round(costs.valueOf(p.lostItems));
+        return r;
+    }
+
+    private static FightSample sample(ParticipantState p, FightRecord.Participant r, long now, PvpConfig c) {
+        FightSample s = new FightSample();
+        s.timestamp = now;
+        s.weight = r.repeatOpponent ? c.repeatFightSkillWeight : 1;
+        s.damageRatio = SkillCalculator.damageRatio(p.dealt, p.taken);
+        s.mechanics = SkillCalculator.mechanics(p);
+        s.efficiency = SkillCalculator.resourceEfficiency(r.consumedValue, p.dealt, c);
+        s.consistency = SkillCalculator.consistency(r.outcome, p.defeats == 0);
+        s.damageDealt = r.damageDealt;
+        s.damageTaken = r.damageTaken;
+        s.critRate = r.critRate;
+        s.maxCombo = r.maxCombo;
+        s.consumedValue = r.consumedValue;
+        s.style = r.fightStyle;
+        return s;
+    }
+
+    private static void addSample(PlayerProfile profile, FightSample sample, PvpConfig c) {
+        profile.samples.add(sample);
+        if (profile.samples.size() > MAX_STORED_SAMPLES) profile.samples.remove(0);
+        recompute(profile, c);
+    }
+
+    /** Refreshes derived values, e.g. after the skill weights were changed. */
+    public static void recompute(PlayerProfile profile, PvpConfig c) {
+        List<FightSample> window = SkillCalculator.window(profile.samples, c);
+        profile.skill = SkillCalculator.skill(profile.samples, c);
+        profile.style = StyleCalculator.profile(window);
+    }
+
+    private static void countFight(PlayerProfile profile, FightRecord.Participant r, long now) {
+        profile.lastFightAt = now;
+        if (r.combatLogged) profile.combatLogs++;
+        if (r.repeatOpponent) {
+            profile.repeatFights++;
+            return;
+        }
+        if (r.skillCounted) profile.validFights++;
+        switch (r.outcome) {
+            case WIN -> profile.wins++;
+            case LOSS -> profile.losses++;
+            case DRAW -> profile.draws++;
+        }
+        r.techniques.forEach((k, v) -> profile.techniqueTotals.merge(k, v, Integer::sum));
+    }
+
+    private static boolean onCooldown(PlayerProfile profile, UUID opponent, PvpConfig c, long now) {
+        Long last = profile.opponentCooldowns.get(opponent);
+        return last != null && now - last < c.repeatOpponentCooldownMinutes * 60_000L;
+    }
+
+    /** Starts cooldowns for newly rated pairs. Repeat fights do not extend a running cooldown. */
+    private static void startCooldowns(CombatSession s, Set<UUID> eligible, Map<UUID, PlayerProfile> profiles,
+                                       PvpConfig c, long now) {
+        for (UUID id : eligible) {
+            PlayerProfile profile = profiles.get(id);
+            profile.opponentCooldowns.keySet().removeIf(o -> !onCooldown(profile, o, c, now));
+            Set<UUID> opponents = new HashSet<>(s.opponentsOf(id));
+            opponents.retainAll(eligible);
+            for (UUID o : opponents) profile.opponentCooldowns.putIfAbsent(o, now);
+        }
+    }
+
+    private static double round(double v) {
+        return Math.round(v * 100) / 100.0;
+    }
+}

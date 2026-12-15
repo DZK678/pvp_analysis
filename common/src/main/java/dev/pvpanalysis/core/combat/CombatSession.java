@@ -1,0 +1,74 @@
+package dev.pvpanalysis.core.combat;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** A connected group of fighting players: 1v1, 1vX or a brawl. */
+public final class CombatSession {
+    public final UUID id = UUID.randomUUID();
+    public long startTick;
+    public long startMillis;
+    /** Last damage or defeat: the fight's duration excludes the idle combat-tag tail. */
+    public long lastActionTick;
+    public long lastActionMillis;
+    final Map<UUID, ParticipantState> participants = new LinkedHashMap<>();
+    final List<Defeat> defeats = new ArrayList<>();
+
+    CombatSession(long tick, long millis) {
+        startTick = lastActionTick = tick;
+        startMillis = lastActionMillis = millis;
+    }
+
+    void touch(long tick, long millis) {
+        lastActionTick = tick;
+        lastActionMillis = millis;
+    }
+
+    public Collection<ParticipantState> participants() {
+        return participants.values();
+    }
+
+    public ParticipantState participant(UUID uuid) {
+        return participants.get(uuid);
+    }
+
+    public List<Defeat> defeats() {
+        return defeats;
+    }
+
+    public double durationSeconds() {
+        return (lastActionTick - startTick) / 20.0;
+    }
+
+    /** Everyone this player damaged or was damaged by. */
+    public Set<UUID> opponentsOf(UUID uuid) {
+        Set<UUID> result = new HashSet<>(participants.get(uuid).damageTo.keySet());
+        for (ParticipantState p : participants.values()) {
+            if (p.damageTo.containsKey(uuid)) result.add(p.uuid);
+        }
+        return result;
+    }
+
+    /** True while someone who lost the connection may still come back. */
+    boolean isWaiting() {
+        return participants.values().stream().anyMatch(p -> p.status == ParticipantState.Status.DISCONNECTED);
+    }
+
+    /** True while two still-active players have damaged each other (in either direction). */
+    boolean hasActiveConflict() {
+        for (ParticipantState p : participants.values()) {
+            if (p.status != ParticipantState.Status.ACTIVE) continue;
+            for (UUID other : p.damageTo.keySet()) {
+                ParticipantState o = participants.get(other);
+                if (o != null && o.status == ParticipantState.Status.ACTIVE) return true;
+            }
+        }
+        return false;
+    }
+}
