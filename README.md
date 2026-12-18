@@ -2,7 +2,7 @@
 
 # PvP Analysis
 
-**Server-side PvP analytics for Minecraft 1.21.1 (Fabric and NeoForge).** The mod quietly watches player fights, rates skill, recognises techniques, tracks what each fight cost, and exports everything as JSON. Players don't need to install anything.
+**Server-side PvP analytics for Minecraft 1.21.1 (Fabric and NeoForge).** The mod quietly watches player fights, rates skill, recognises techniques, tracks what each fight cost, and exports everything as JSON. Players don't need to install anything; those who do get a custom dossier screen.
 
 ## Features
 
@@ -17,6 +17,7 @@
 - **Fair combat-log handling:** tells quitting apart from lost connections, kicks and server restarts.
 - **Anti-farm rules:** AFK kills don't count, and repeat fights against the same opponent don't change Elo.
 - **1v1 and group fights:** Elo for a kill is split by damage share.
+- **Dossier menu:** `/pvp menu` shows tier, progress, metrics and the review. Vanilla players get a read-only chest menu; players with the mod installed get a custom screen and an optional hotkey. See [Dossier menu](#dossier-menu).
 - **Silent by default:** players get no messages unless they run a command.
 - **Made for bots:** JSON files, an optional webhook, and 7- or 30-day player dossiers.
 
@@ -27,6 +28,8 @@ Requires a dedicated server with Java 21. Put the jar for your loader in `mods/`
 - **Fabric:** `pvp_analysis-fabric-1.21.1-1.0.0.jar` and [Fabric API](https://modrinth.com/mod/fabric-api)
 - **NeoForge 21.1.x:** `pvp_analysis-neoforge-1.21.1-1.0.0.jar`
 
+**Clients (optional):** the same jar in a client's `mods/` (with Fabric API on Fabric) adds the custom dossier screen and the hotkey. Vanilla clients can still join and use every command; `/pvp menu` opens a chest menu for them. The client part does nothing in singleplayer and works with any server: on a server without the mod the hotkey only shows a notice.
+
 > Command output is currently in Ukrainian only.
 
 ## Commands
@@ -35,6 +38,7 @@ Requires a dedicated server with Java 21. Put the jar for your loader in `mods/`
 |---|---|---|
 | `/pvp stats [player]` | Own: everyone, others: OP | Skill Score, tier, Elo, style and average metrics |
 | `/pvp review [player]` | Own: everyone, others: OP | Tier, progress to the next tier, strengths, weaknesses and tips |
+| `/pvp menu [player]` | Own: everyone, others: OP | Opens the dossier menu: custom screen with the mod, chest menu without. See [Dossier menu](#dossier-menu) |
 | `/pvp top [skill\|elo]` | Everyone | Leaderboard with tiers (requires 5 valid fights) |
 | `/pvp last [player]` | Own: everyone, others: OP | Breakdown of the last fight |
 | `/pvp losses [player] [24h\|7d\|30d]` | Own: everyone, others: OP | Resources spent and loot lost |
@@ -107,6 +111,17 @@ Change them with `/pvp config tierThresholds.HT3 720`. They must increase from `
 | `consistency` | Win part (60%) plus survival part (40%) | Same as value |
 
 Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness.
+
+## Dossier menu
+
+`/pvp menu [player]` shows the same data as `/pvp stats` and `/pvp review` in one window. Players can also click **[Відкрити меню]** under the chat output of those two commands. The server picks the interface for each player:
+
+- **Client with the mod:** the server sends the data in an optional `pvp_analysis:open_dossier` packet and the client opens its own screen. The header shows the name, tier, Skill Score, Elo with peak, fight record and style tags. Below it is the tier ladder `LT6 → … → HT1` with the current tier highlighted and a bar of progress to the next tier. The left column lists core metrics with a bar and a mark for the target tier's benchmark; metrics that were never measured show `N/A`, and technique counts appear when hovered. The right column lists strengths, weaknesses with the gap to the target tier, and recommendations. Both columns scroll. Close with `Esc` or the **Close** button. Screen labels follow the client's language (English or Ukrainian).
+- **Vanilla client:** a read-only 6-row chest. The top row holds a nether star (tier and progress), the player's head (Skill, Elo, fights) and a name tag (style). The second row is a progress bar of glass panes. On the left are metric items: diamond sword for attack charge, netherite axe for damage ratio, spectral arrow for crits, shield for defense and parries, totem for re-totem speed, golden apple for heal efficiency, mace and trident for mace and spear techniques, blaze powder for mechanics and clock for consistency. On the right are an emerald (strengths), redstone (weaknesses) and a book (recommendations). Green names are at or above the target tier, red below it, grey not measured. Nothing can be taken, moved, swapped or dropped; the barrier closes the menu.
+
+The hotkey **Open PvP dossier** (unbound by default; set it under *Options → Controls → Key Binds → PvP Analysis*) asks the server for your own dossier with the optional `pvp_analysis:request_dossier` packet. It needs the same permission as `/pvp menu` and works at most once a second.
+
+Both packets are registered as optional on NeoForge and only sent to clients that announced them on Fabric, so the mod never stops a vanilla client from joining.
 
 ## Techniques and metrics
 
@@ -261,7 +276,7 @@ The mod sends valid fights and exported dossiers as JSON `POST` requests. If a t
 ./gradlew build
 ```
 
-The jars are written to `fabric/build/libs/` and `neoforge/build/libs/`.
+The jars are written to `fabric/build/libs/` and `neoforge/build/libs/`. `./gradlew :fabric:runGameTest` and `:neoforge:runGameTest` run real fights on a dedicated server; `:fabric:runClient` and `:neoforge:runClient` start a client for checking the dossier screen.
 
 ## License
 

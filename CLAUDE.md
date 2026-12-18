@@ -1,43 +1,53 @@
 # PvP Analysis
 
-Server-side only мод для Minecraft 1.21.1 (Java 21, NeoForge + Fabric): PvP-сесії, Skill Score, м'яке Ело, техніки, втрати, експорт для ШІ.
+Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the server: PvP sessions, Skill Score, soft Elo, techniques, combat cost, AI export. The client part is optional and only adds the custom dossier screen; vanilla clients get a chest menu.
 
-## Команди
+## Language
 
-- `./gradlew build` — збірка обох jar + unit-тести (`fabric/build/libs`, `neoforge/build/libs`)
-- `./gradlew :common:test` — лише unit-тести (секунди)
-- `./gradlew :fabric:runGameTest` / `:neoforge:runGameTest` — справжні бої на сервері; **запускати після змін у `mc/` чи `mixin/`**, `build` їх не запускає
-- `./gradlew :fabric:remapGametestJar` — ігрові тести для перевірки production-jar (потрібен ще модуль `fabric-gametest-api-v1`)
+- Branch names, commit messages, pull requests, code comments and technical documentation (including this file and `README.md`) are written strictly in English.
+- The only exceptions are `README.uk.md` and `uk_ua.json`, which stay Ukrainian. Player-facing chat and menu text produced by the server is Ukrainian, as before.
 
-## Архітектура
+## Commands
+
+- `./gradlew build` — both jars plus unit tests (`fabric/build/libs`, `neoforge/build/libs`)
+- `./gradlew :common:test` — unit tests only (seconds)
+- `./gradlew :fabric:runGameTest` / `:neoforge:runGameTest` — real fights on a dedicated server; **run after changes in `mc/`, `mixin/`, `network/` or the loader entrypoints**, `build` does not run them
+- `./gradlew :fabric:remapGametestJar` — game tests for checking the production jar (also needs the `fabric-gametest-api-v1` module)
+
+## Architecture
 
 `common/src/main/java/dev/pvpanalysis/`
-- `core/` — уся логіка, **без імпортів Minecraft**. `PvpAnalysis` з'єднує компоненти.
+- `core/` — all logic, **no Minecraft imports**. `PvpAnalysis` wires the components together.
   - `combat/` `CombatSessionManager` → `CombatSession` → `FightValidator`
-  - `model/Hit` — один удар (заряд атаки, спис, дистанція, швидкість зближення); усі події з `mc/` приходять у `CombatSessionManager`
-  - `technique/TechniqueDetector` (історія по гравцю поза сесіями), `technique/SpearMatcher` (glob-шаблони `spearItemPatterns`)
+  - `model/Hit` — one hit (attack charge, spear, distance, closing speed); every event from `mc/` goes into `CombatSessionManager`
+  - `technique/TechniqueDetector` (per-player history outside sessions), `technique/SpearMatcher` (glob patterns `spearItemPatterns`)
   - `cost/CombatCostTracker`, `rating/` (`SkillCalculator`, `SoftEloCalculator`, `StyleCalculator`, `FightProcessor`, `PvpTier`)
-  - `review/PlayerReviewAnalyzer` → `PlayerReview` (тір, сильні/слабкі сторони, поради); `ReviewMetric` — метрики розбору
+  - `review/PlayerReviewAnalyzer` → `PlayerReview` (tier, strengths, weaknesses, advice); `ReviewMetric` — review metrics; `DossierView` — everything both menus show, already formatted
   - `storage/StorageManager`, `export/` (`WebhookExporter`, `DossierBuilder`), `config/ConfigManager`
-- `mc/` — міст до Minecraft: `CombatHooks` (усі вхідні події + щотікове опитування: швидкість, політ на елітрах, земля, ретотем), `ItemConverter`, `PvpCommands`
-- `mixin/` — спільні для обох платформ міксини; лише викликають `CombatHooks`. `Player.attack` (заряд — на HEAD, бо ваніла скидає його до шкоди), `Player.jumpFromGround` (сервер викликає з пакета руху), `blockUsingShield`, `BlockItem.place` (павутина), `ThrownEnderpearl.onHit` (після реального телепорту), `HealOrHarmMobEffect` (package-private, через `targets`)
-- `resources/data/pvp_analysis/tags/item/spears.json` — порожній тег `#pvp_analysis:spears` для датапаків і бекпортів
+- `mc/` — bridge to Minecraft: `CombatHooks` (all incoming events + per-tick polling: speed, elytra flight, ground, re-totem), `ItemConverter`, `PvpCommands`
+  - `mc/menu/DossierMenus` — `/pvp menu` and the hotkey request: sends `OpenDossierPayload` when the client can receive it, otherwise opens `PvpChestMenu`; `DossierChestLayout` fills the 54 slots
+- `network/` — `OpenDossierPayload` (S2C), `RequestDossierPayload` (C2S), `DossierNetwork` (send hooks the loader sets). Both payloads are optional: vanilla clients join without them
+- `client/` — **client only**: `PvpDossierScreen`, `DossierClient` (hotkey, payload handler). Referenced only from the loaders' client entrypoints and from the body of the NeoForge client payload handler; `ClientIsolationTest` fails if other code imports it or `net.minecraft.client`
+- `mixin/` — mixins shared by both loaders, in the `server` list of `pvp_analysis.mixins.json` (not applied on clients); they only call `CombatHooks`. `Player.attack` (charge is read at HEAD, vanilla resets it before the damage), `Player.jumpFromGround` (the server calls it from the movement packet), `blockUsingShield`, `BlockItem.place` (cobweb), `ThrownEnderpearl.onHit` (after the real teleport), `HealOrHarmMobEffect` (package-private, via `targets`)
+- `resources/data/pvp_analysis/tags/item/spears.json` — empty `#pvp_analysis:spears` tag for data packs and backports
 
-`fabric/`, `neoforge/` компілюють вихідники `common` у свій jar і реєструють лише старт/стоп/тік/команди.
-`common/src/gametest` — сценарії ігрових тестів, спільні для платформ.
+`fabric/`, `neoforge/` compile the `common` sources into their own jar. Fabric: `main` registers payload types and the C2S receiver, `server` registers start/stop/tick/commands, `client` the screen and hotkey. NeoForge: `PvpAnalysisNeoForge` (all dists) registers optional payloads and, on a dedicated server, the server hooks; `PvpAnalysisNeoForgeClient` (`Dist.CLIENT`) the hotkey.
+`common/src/gametest` — game test scenarios shared by both loaders.
 
-## Важливі правила
+## Important rules
 
-- Конфіг міняється на льоту: завжди `config.get()`, не кешувати. Нове поле в `PvpConfig` автоматично доступне в `/pvp config`; обмеження додавати у `validate()`.
-- Сесія закривається в кінці тіка: ванільний `crit()` приходить уже після смертельного удару.
-- Причина виходу: перша причина закриття зберігається в `Connection` (`ConnectionMixin`), бо ванільна записується вже після закриття каналу. Класифікація — `DisconnectReason.fromKey`.
-- Після `TIMEOUT` учасник має статус `DISCONNECTED` і тримає сесію відкритою до повернення або кінця `combatLogGraceSeconds`.
-- Вихід гравця ловить `PlayerListMixin`, а не події платформи: Fabric `DISCONNECT` може прийти з мережевого потоку.
-- `core` і профілі — лише потік сервера; диск — один IO-потік у `StorageManager`; вебхук асинхронний.
-- `silentTracking=true`: жодних повідомлень гравцям без запиту.
-- JSON даних і вебхука — snake_case з імен полів `FightRecord`; перейменування поля ламає історію та бота.
-- Метрика, яку в бою не виміряно, — `Double = null` (Gson її не пише), а не 0. Опційні частини Mechanics і коефіцієнти стилю входять у середнє лише там, де виміряні; бій без нових даних має давати той самий Skill, що й до них.
-- Спис визначається в `mc/` (тег або `SpearMatcher`) і приходить у core прапорцем `Hit.spear`; `WeaponKind` списа не знає. Мілі-удар списом може мати нестандартний тип шкоди бекпорта.
-- `Wind Burst Chain` залежить від `onGrounded`, який шле щотікове опитування: у unit-тестах приземлення треба викликати явно. В ігрових тестах `smash()` скидає `onGround`, і сервер бачить землю лише через 1–2 тіки — розносьте удари, які не мають бути серією.
-- Тір не зберігається: `PvpTier.of(profile, config)` щоразу з Skill і `tierThresholds`. Еталон тіру для розбору — поріг / 1000 на шкалі оцінки 0–1 кожної `ReviewMetric`; невиміряна метрика (`null` у всіх боях вікна) у розбір не потрапляє. Нова метрика розбору — нове поле `Double` у `FightSample` + елемент `ReviewMetric` + порада в `PlayerReviewAnalyzer.advice`.
-- Блок щитом до першої шкоди зберігається як «opener» у `CombatSessionManager` і зараховується, коли бій почнеться (до 40 тіків).
+- Config changes live: always `config.get()`, never cache it. A new field in `PvpConfig` is automatically available in `/pvp config`; add limits in `validate()`.
+- A session closes at the end of the tick: vanilla `crit()` arrives after the killing blow.
+- Disconnect cause: the first close reason is kept in `Connection` (`ConnectionMixin`), because vanilla records it after the channel is closed. Classification is `DisconnectReason.fromKey`.
+- After a `TIMEOUT` the participant is `DISCONNECTED` and keeps the session open until they return or `combatLogGraceSeconds` runs out.
+- Player quit is caught by `PlayerListMixin`, not by loader events: Fabric `DISCONNECT` may arrive on a network thread.
+- `core` and profiles are server thread only; disk is one IO thread in `StorageManager`; the webhook is async.
+- `silentTracking=true`: no messages to players unless they asked (a command or the menu hotkey counts as asking).
+- Data and webhook JSON is snake_case from the `FightRecord` field names; renaming a field breaks history and the bot.
+- A metric not measured in a fight is `Double = null` (Gson omits it), not 0. Optional parts of Mechanics and style coefficients enter the average only where measured; a fight without the new data must give the same Skill as before.
+- The spear is detected in `mc/` (tag or `SpearMatcher`) and reaches core as the `Hit.spear` flag; `WeaponKind` knows nothing about spears. A spear melee hit may have a backport's custom damage type.
+- `Wind Burst Chain` depends on `onGrounded`, sent by per-tick polling: unit tests have to call landing explicitly. In game tests `smash()` clears `onGround` and the server sees the ground only 1–2 ticks later — space out hits that must not form a chain.
+- The tier is not stored: `PvpTier.of(profile, config)` every time from Skill and `tierThresholds`. A tier's review benchmark is threshold / 1000 on the 0–1 score scale of every `ReviewMetric`; an unmeasured metric (`null` in every fight of the window) is left out of the review. A new review metric means a new `Double` field in `FightSample` + a `ReviewMetric` constant + advice in `PlayerReviewAnalyzer.advice`.
+- A shield block before the first damage is kept as an "opener" in `CombatSessionManager` and counted when the fight starts (up to 40 ticks).
+- Menus: the payload is only sent when `DossierNetwork.canSend(player)` is true; otherwise the chest menu opens. `PvpChestMenu` ignores every click (take, move, shift, number keys, `F`, drop, drag, double click) except the close button; the server resends the real slots after an ignored click. Payload strings and lists are length-capped in both directions; a new `DossierView` field must be added to the codec and to `OpenDossierPayloadTest`.
+- Never register a non-optional payload or a registry entry: vanilla clients would be refused.

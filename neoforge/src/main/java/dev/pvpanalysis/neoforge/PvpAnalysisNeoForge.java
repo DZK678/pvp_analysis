@@ -1,8 +1,14 @@
 package dev.pvpanalysis.neoforge;
 
 import dev.pvpanalysis.Constants;
+import dev.pvpanalysis.client.DossierClient;
 import dev.pvpanalysis.mc.CombatHooks;
 import dev.pvpanalysis.mc.PvpCommands;
+import dev.pvpanalysis.mc.menu.DossierMenus;
+import dev.pvpanalysis.network.DossierNetwork;
+import dev.pvpanalysis.network.OpenDossierPayload;
+import dev.pvpanalysis.network.RequestDossierPayload;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -11,14 +17,49 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
-@Mod(value = Constants.MOD_ID, dist = Dist.DEDICATED_SERVER)
+/**
+ * Both dists: the optional dossier payloads, so vanilla clients may still join. On a dedicated server also the
+ * analytics; the client part lives in {@link PvpAnalysisNeoForgeClient}.
+ */
+@Mod(Constants.MOD_ID)
 public final class PvpAnalysisNeoForge {
-    public PvpAnalysisNeoForge() {
+    private static final String PROTOCOL = "1";
+
+    public PvpAnalysisNeoForge(IEventBus modBus, Dist dist) {
+        modBus.addListener(PvpAnalysisNeoForge::registerPayloads);
+        if (!dist.isDedicatedServer()) return;
+
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener((ServerStartingEvent e) -> CombatHooks.serverStarting(e.getServer()));
         bus.addListener((ServerStoppingEvent e) -> CombatHooks.serverStopping());
         bus.addListener((ServerTickEvent.Post e) -> CombatHooks.serverTick(e.getServer()));
         bus.addListener((RegisterCommandsEvent e) -> PvpCommands.register(e.getDispatcher()));
+        DossierNetwork.setSender(new DossierNetwork.Sender() {
+            @Override
+            public boolean canSend(ServerPlayer player) {
+                return player.connection.hasChannel(OpenDossierPayload.TYPE);
+            }
+
+            @Override
+            public void send(ServerPlayer player, OpenDossierPayload payload) {
+                PacketDistributor.sendToPlayer(player, payload);
+            }
+        });
+    }
+
+    private static void registerPayloads(RegisterPayloadHandlersEvent event) {
+        PayloadRegistrar registrar = event.registrar(PROTOCOL).optional();
+        // Handlers run on the main thread. DossierClient is only resolved when the handler runs, which happens
+        // only on a client, so a dedicated server never loads client classes.
+        registrar.playToClient(OpenDossierPayload.TYPE, OpenDossierPayload.CODEC,
+                (payload, context) -> DossierClient.open(payload));
+        registrar.playToServer(RequestDossierPayload.TYPE, RequestDossierPayload.CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) DossierMenus.handleRequest(player);
+                });
     }
 }

@@ -27,6 +27,11 @@ dependencies {
 
 loom {
     runs {
+        // Manual check of the optional client screen: ./gradlew :fabric:runClient
+        client {
+            client()
+            runDir 'run-client'
+        }
         server {
             server()
             runDir 'run'

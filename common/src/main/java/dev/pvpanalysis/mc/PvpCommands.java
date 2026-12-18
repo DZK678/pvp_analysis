@@ -15,10 +15,13 @@ import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
+import dev.pvpanalysis.mc.menu.DossierMenus;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Comparator;
@@ -62,6 +65,9 @@ public final class PvpCommands {
                 .then(literal("review")
                         .executes(c -> withPlayer(c, null, PvpCommands::review))
                         .then(playerArg().executes(c -> withPlayer(c, word(c, "player"), PvpCommands::review))))
+                .then(literal("menu")
+                        .executes(c -> withPlayer(c, null, PvpCommands::menu))
+                        .then(playerArg().executes(c -> withPlayer(c, word(c, "player"), PvpCommands::menu))))
                 .then(literal("top")
                         .executes(c -> top(c, false))
                         .then(literal("skill").executes(c -> top(c, false)))
@@ -158,7 +164,25 @@ public final class PvpCommands {
                     .collect(Collectors.joining(", ")));
         }
         if (!p.techniqueTotals.isEmpty()) line(s, "Техніки", counts(p.techniqueTotals));
+        menuButton(s, p);
         return 1;
+    }
+
+    private static int menu(CommandSourceStack s, PlayerProfile p) {
+        ServerPlayer viewer = s.getPlayer();
+        if (viewer == null) return fail(s, "Меню доступне лише гравцям");
+        DossierMenus.open(viewer, p);
+        return 1;
+    }
+
+    /** A clickable line that opens the dossier menu; only for players, the console cannot open menus. */
+    private static void menuButton(CommandSourceStack s, PlayerProfile p) {
+        if (s.getPlayer() == null) return;
+        String command = "/pvp menu " + p.name;
+        s.sendSuccess(() -> Component.literal("[Відкрити меню]").withStyle(style -> style
+                .withColor(ChatFormatting.GREEN).withUnderlined(true)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(command)))), false);
     }
 
     private static int top(CommandContext<CommandSourceStack> c, boolean byElo) {
@@ -206,6 +230,7 @@ public final class PvpCommands {
             s.sendSuccess(() -> Component.literal("» ").withStyle(ChatFormatting.AQUA)
                     .append(Component.literal(tip).withStyle(ChatFormatting.GRAY)), false);
         }
+        menuButton(s, p);
         return 1;
     }
 

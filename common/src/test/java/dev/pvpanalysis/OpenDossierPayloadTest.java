@@ -1,0 +1,129 @@
+package dev.pvpanalysis;
+
+import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.model.FightSample;
+import dev.pvpanalysis.core.model.PlayerProfile;
+import dev.pvpanalysis.core.rating.FightProcessor;
+import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
+import dev.pvpanalysis.network.OpenDossierPayload;
+import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
+import net.minecraft.network.FriendlyByteBuf;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class OpenDossierPayloadTest {
+    private final PvpConfig c = new PvpConfig();
+
+    static PlayerProfile profile(PvpConfig c, int fights, double level) {
+        PlayerProfile p = new PlayerProfile(UUID.randomUUID(), "Alex", 1000);
+        for (int i = 0; i < fights; i++) {
+            FightSample s = new FightSample();
+            s.damageRatio = s.mechanics = s.efficiency = s.consistency = level;
+            s.critRate = 0.5;
+            s.maxCombo = 4;
+            s.avgAttackCharge = 0.8;
+            s.chargedHits = 10;
+            s.avgRetotemTicks = 12.0;
+            s.retotems = 1;
+            s.defense = 0.3;
+            p.samples.add(s);
+        }
+        p.validFights = fights;
+        p.wins = fights;
+        p.techniqueTotals.put("stun_slam", 3);
+        p.techniqueTotals.put("pearl_mace", 1);
+        p.techniqueTotals.put("shield_parry", 2);
+        FightProcessor.recompute(p, c);
+        return p;
+    }
+
+    private DossierView view(PlayerProfile p) {
+        return DossierView.of(p, PlayerReviewAnalyzer.analyze(p, c), c);
+    }
+
+    private static DossierView roundTrip(DossierView v) {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        OpenDossierPayload.CODEC.encode(buf, new OpenDossierPayload(v));
+        DossierView decoded = OpenDossierPayload.CODEC.decode(buf).view();
+        assertEquals(0, buf.readableBytes(), "the whole payload is read");
+        return decoded;
+    }
+
+    @Test
+    void rankedPlayerSurvivesTheRoundTrip() {
+        DossierView v = view(profile(c, 12, 0.6));
+        assertFalse(v.metrics().isEmpty());
+        assertFalse(v.recommendations().isEmpty());
+        assertEquals(v, roundTrip(v));
+    }
+
+    @Test
+    void unmeasuredValuesStayNull() {
+        DossierView v = view(new PlayerProfile(UUID.randomUUID(), "Newbie", 1000));
+        assertEquals("UNRANKED", v.tier());
+        assertEquals("LT6", v.provisionalTier());
+        assertTrue(v.metrics().stream().noneMatch(DossierView.Metric::measured), "nothing is measured yet");
+        DossierView decoded = roundTrip(v);
+        assertEquals(v, decoded);
+        assertNull(decoded.metrics().get(0).value());
+        assertNull(decoded.metrics().get(0).score());
+    }
+
+    @Test
+    void viewCarriesTierProgressAndMetrics() {
+        DossierView v = view(profile(c, 12, 0.6));
+        assertEquals(v.tier(), roundTrip(v).tier());
+        assertNull(v.provisionalTier());
+        assertTrue(v.tierProgress() >= 0 && v.tierProgress() <= 1);
+        DossierView.Metric mace = metric(v, "mace_techniques");
+        assertEquals("4", mace.value());
+        assertEquals("stun_slam ×3, pearl_mace ×1", mace.detail());
+        assertEquals("2", metric(v, "shield_parries").value());
+        assertEquals("12.0 тіків", metric(v, "retotem").value());
+        assertFalse(metric(v, "heal_efficiency").measured(), "no heals, so N/A");
+        assertFalse(metric(v, "spear_techniques").measured());
+    }
+
+    @Test
+    void longDataIsCutWhenWrittenAndRefusedWhenRead() {
+        DossierView v = view(profile(c, 12, 0.6));
+        List<String> many = new ArrayList<>(Collections.nCopies(100, "x".repeat(2000)));
+        DossierView big = new DossierView(v.uuid(), v.name(), v.tier(), v.provisionalTier(), v.fightsToRank(),
+                v.nextTier(), v.targetTier(), v.tierProgress(), v.pointsToNextTier(), v.skill(), v.elo(),
+                v.peakElo(), v.validFights(), v.wins(), v.losses(), v.draws(), v.targetScore(), v.styleTags(),
+                v.metrics(), v.strengths(), v.weaknesses(), many);
+        DossierView decoded = roundTrip(big);
+        assertEquals(32, decoded.recommendations().size());
+        assertEquals(512, decoded.recommendations().get(0).length());
+
+        FriendlyByteBuf hostile = new FriendlyByteBuf(Unpooled.buffer());
+        OpenDossierPayload.CODEC.encode(hostile, new OpenDossierPayload(v));
+        // Rewrite the first list length (style tags) to a huge value
+        FriendlyByteBuf forged = new FriendlyByteBuf(Unpooled.buffer());
+        DossierView noTags = new DossierView(v.uuid(), v.name(), v.tier(), v.provisionalTier(), v.fightsToRank(),
+                v.nextTier(), v.targetTier(), v.tierProgress(), v.pointsToNextTier(), v.skill(), v.elo(),
+                v.peakElo(), v.validFights(), v.wins(), v.losses(), v.draws(), v.targetScore(), List.of(),
+                List.of(), List.of(), List.of(), List.of());
+        OpenDossierPayload.CODEC.encode(forged, new OpenDossierPayload(noTags));
+        int listsStart = forged.writerIndex() - 5;
+        forged.writerIndex(listsStart);
+        forged.writeVarInt(1_000_000);
+        assertThrows(DecoderException.class, () -> OpenDossierPayload.CODEC.decode(forged));
+    }
+
+    private static DossierView.Metric metric(DossierView v, String key) {
+        return v.metrics().stream().filter(m -> m.key().equals(key)).findFirst().orElseThrow();
+    }
+}

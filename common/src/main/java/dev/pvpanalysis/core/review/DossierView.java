@@ -1,0 +1,153 @@
+package dev.pvpanalysis.core.review;
+
+import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.model.FightSample;
+import dev.pvpanalysis.core.model.PlayerProfile;
+import dev.pvpanalysis.core.rating.FightProcessor;
+import dev.pvpanalysis.core.rating.PvpTier;
+import dev.pvpanalysis.core.rating.SkillCalculator;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/**
+ * Everything the dossier menus show for one player, already formatted, so the client screen and the server chest
+ * menu render the same numbers. Sent to modded clients in {@code OpenDossierPayload}.
+ *
+ * @param tier             current tier name, or UNRANKED
+ * @param provisionalTier  only for UNRANKED: the tier the Skill Score would give
+ * @param fightsToRank     only for UNRANKED: valid fights still needed
+ * @param nextTier         the tier above the current (or provisional) one; null at HT1
+ * @param targetTier       tier whose benchmarks the review compared: the next tier, or HT1 at the top
+ * @param tierProgress     0..1 between the current tier's threshold and the next one; 1 at HT1
+ * @param pointsToNextTier Skill Score still missing for the next tier; null at HT1
+ * @param targetScore      the target tier's benchmark on the 0..1 metric score scale
+ */
+public record DossierView(
+        UUID uuid,
+        String name,
+        String tier,
+        String provisionalTier,
+        Integer fightsToRank,
+        String nextTier,
+        String targetTier,
+        double tierProgress,
+        Double pointsToNextTier,
+        double skill,
+        double elo,
+        double peakElo,
+        int validFights,
+        int wins,
+        int losses,
+        int draws,
+        double targetScore,
+        List<String> styleTags,
+        List<Metric> metrics,
+        List<Insight> strengths,
+        List<Insight> weaknesses,
+        List<String> recommendations) {
+
+    /** Mace techniques, as lowercase {@code Technique} names. */
+    static final List<String> MACE_TECHNIQUES =
+            List.of("stun_slam", "wind_charge_mace", "elytra_mace", "wind_burst_chain", "pearl_mace", "breach_swap");
+    static final List<String> SPEAR_TECHNIQUES = List.of("spear_jab", "spear_charge", "spear_mace_combo");
+
+    /**
+     * One row of the core metrics.
+     *
+     * @param key    stable key, such as damage_ratio; the client looks up {@code metric.pvp_analysis.<key>}
+     * @param label  server-side label, the fallback when the client has no translation
+     * @param value  formatted value; null when no fight measured it
+     * @param score  0..1, comparable with {@link DossierView#targetScore}; null when not scored
+     * @param detail extra text such as per-technique counts; null when there is none
+     */
+    public record Metric(String key, String label, String value, Double score, String detail) {
+        public boolean measured() {
+            return value != null;
+        }
+    }
+
+    /** A strength or weakness from the review, formatted. The gap is the lead or the shortfall. */
+    public record Insight(String key, String label, String value, String target, String gap) {
+    }
+
+    public static DossierView of(PlayerProfile p, PlayerReview r, PvpConfig c) {
+        PvpTier base = r.provisionalTier != null ? r.provisionalTier : r.currentTier;
+        double progress = 1;
+        if (r.nextTier != null) {
+            double from = base.threshold(c);
+            double to = r.nextTier.threshold(c);
+            progress = to <= from ? 1 : Math.max(0, Math.min(1, (p.skill - from) / (to - from)));
+        }
+        return new DossierView(p.uuid, p.name, r.currentTier.name(),
+                r.provisionalTier == null ? null : r.provisionalTier.name(), r.fightsToRank,
+                r.nextTier == null ? null : r.nextTier.name(), r.targetTier.name(), round3(progress),
+                r.pointsToNextTier, round(p.skill), round(p.elo), round(p.peakElo),
+                p.validFights, p.wins, p.losses, p.draws, r.targetTier.threshold(c) / 1000.0,
+                List.copyOf(p.style.tags()), metrics(p, c),
+                r.strengths.stream().map(DossierView::insight).toList(),
+                r.weaknesses.stream().map(DossierView::insight).toList(),
+                List.copyOf(r.recommendations));
+    }
+
+    private static Insight insight(PlayerReview.MetricResult m) {
+        return new Insight(m.metric, m.label, PlayerReviewAnalyzer.format(m.value, m.unit),
+                PlayerReviewAnalyzer.format(m.target, m.unit), PlayerReviewAnalyzer.format(m.gap, m.unit));
+    }
+
+    private static List<Metric> metrics(PlayerProfile p, PvpConfig c) {
+        List<FightSample> window = SkillCalculator.window(p.samples, c);
+        List<Metric> out = new ArrayList<>();
+        out.add(review(ReviewMetric.DAMAGE_RATIO, window));
+        out.add(review(ReviewMetric.ATTACK_CHARGE, window));
+        Double crits = FightProcessor.weightedMean(window, f -> f.critRate, f -> 1);
+        out.add(new Metric("crit_rate", "Крити", crits == null ? null : pct(crits),
+                crits == null ? null : clamp(crits), null));
+        out.add(review(ReviewMetric.DEFENSE, window));
+        int parries = p.techniqueTotals.getOrDefault("shield_parry", 0);
+        out.add(new Metric("shield_parries", "Парирування щитом", parries == 0 ? null : String.valueOf(parries),
+                null, null));
+        out.add(review(ReviewMetric.RETOTEM, window));
+        out.add(review(ReviewMetric.HEAL_EFFICIENCY, window));
+        out.add(review(ReviewMetric.MECHANICS, window));
+        out.add(review(ReviewMetric.CONSISTENCY, window));
+        out.add(techniques("mace_techniques", "Техніки булави", MACE_TECHNIQUES, p.techniqueTotals));
+        out.add(techniques("spear_techniques", "Техніки списа", SPEAR_TECHNIQUES, p.techniqueTotals));
+        return out;
+    }
+
+    private static Metric review(ReviewMetric m, List<FightSample> window) {
+        Double value = m.value(window);
+        if (value == null) return new Metric(m.key, m.label, null, null, null);
+        return new Metric(m.key, m.label, PlayerReviewAnalyzer.format(value, m.unit), round3(m.score(value)), null);
+    }
+
+    private static Metric techniques(String key, String label, List<String> names, Map<String, Integer> totals) {
+        int sum = names.stream().mapToInt(n -> totals.getOrDefault(n, 0)).sum();
+        if (sum == 0) return new Metric(key, label, null, null, null);
+        String detail = names.stream().filter(n -> totals.getOrDefault(n, 0) > 0)
+                .sorted(Comparator.comparingInt((String n) -> totals.get(n)).reversed())
+                .map(n -> n + " ×" + totals.get(n)).collect(Collectors.joining(", "));
+        return new Metric(key, label, String.valueOf(sum), null, detail);
+    }
+
+    private static String pct(double v) {
+        return Math.round(v * 100) + "%";
+    }
+
+    private static double clamp(double v) {
+        return round3(Math.max(0, Math.min(1, v)));
+    }
+
+    private static double round(double v) {
+        return Math.round(v * 100) / 100.0;
+    }
+
+    private static double round3(double v) {
+        return Math.round(v * 1000) / 1000.0;
+    }
+}
