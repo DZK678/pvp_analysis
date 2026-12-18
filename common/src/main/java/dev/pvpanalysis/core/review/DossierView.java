@@ -6,6 +6,9 @@ import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
+import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Text;
+import dev.pvpanalysis.core.text.Texts;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -49,7 +52,7 @@ public record DossierView(
         List<Metric> metrics,
         List<Insight> strengths,
         List<Insight> weaknesses,
-        List<String> recommendations) {
+        List<Msg> recommendations) {
 
     /** Mace techniques, as lowercase {@code Technique} names. */
     static final List<String> MACE_TECHNIQUES =
@@ -59,20 +62,20 @@ public record DossierView(
     /**
      * One row of the core metrics.
      *
-     * @param key    stable key, such as damage_ratio; the client looks up {@code metric.pvp_analysis.<key>}
-     * @param label  server-side label, the fallback when the client has no translation
+     * @param key    stable key, such as damage_ratio
+     * @param label  translatable label
      * @param value  formatted value; null when no fight measured it
      * @param score  0..1, comparable with {@link DossierView#targetScore}; null when not scored
      * @param detail extra text such as per-technique counts; null when there is none
      */
-    public record Metric(String key, String label, String value, Double score, String detail) {
+    public record Metric(String key, Msg label, Msg value, Double score, String detail) {
         public boolean measured() {
             return value != null;
         }
     }
 
     /** A strength or weakness from the review, formatted. The gap is the lead or the shortfall. */
-    public record Insight(String key, String label, String value, String target, String gap) {
+    public record Insight(String key, Msg label, Msg value, Msg target, Msg gap) {
     }
 
     public static DossierView of(PlayerProfile p, PlayerReview r, PvpConfig c) {
@@ -91,12 +94,13 @@ public record DossierView(
                 List.copyOf(p.style.tags()), metrics(p, c),
                 r.strengths.stream().map(DossierView::insight).toList(),
                 r.weaknesses.stream().map(DossierView::insight).toList(),
-                List.copyOf(r.recommendations));
+                List.copyOf(r.advice));
     }
 
     private static Insight insight(PlayerReview.MetricResult m) {
-        return new Insight(m.metric, m.label, PlayerReviewAnalyzer.format(m.value, m.unit),
-                PlayerReviewAnalyzer.format(m.target, m.unit), PlayerReviewAnalyzer.format(m.gap, m.unit));
+        return new Insight(m.metric, Texts.metric(m.metric, m.label).of(),
+                PlayerReviewAnalyzer.format(m.value, m.unit), PlayerReviewAnalyzer.format(m.target, m.unit),
+                PlayerReviewAnalyzer.format(m.gap, m.unit));
     }
 
     private static List<Metric> metrics(PlayerProfile p, PvpConfig c) {
@@ -105,34 +109,36 @@ public record DossierView(
         out.add(review(ReviewMetric.DAMAGE_RATIO, window));
         out.add(review(ReviewMetric.ATTACK_CHARGE, window));
         Double crits = FightProcessor.weightedMean(window, f -> f.critRate, f -> 1);
-        out.add(new Metric("crit_rate", "Крити", crits == null ? null : pct(crits),
+        out.add(new Metric("crit_rate", Texts.METRIC_CRIT_RATE.of(), crits == null ? null : Msg.literal(pct(crits)),
                 crits == null ? null : clamp(crits), null));
         out.add(review(ReviewMetric.DEFENSE, window));
         int parries = p.techniqueTotals.getOrDefault("shield_parry", 0);
-        out.add(new Metric("shield_parries", "Парирування щитом", parries == 0 ? null : String.valueOf(parries),
+        out.add(new Metric("shield_parries", Texts.METRIC_SHIELD_PARRIES.of(),
+                parries == 0 ? null : Msg.literal(String.valueOf(parries)),
                 null, null));
         out.add(review(ReviewMetric.RETOTEM, window));
         out.add(review(ReviewMetric.HEAL_EFFICIENCY, window));
         out.add(review(ReviewMetric.MECHANICS, window));
         out.add(review(ReviewMetric.CONSISTENCY, window));
-        out.add(techniques("mace_techniques", "Техніки булави", MACE_TECHNIQUES, p.techniqueTotals));
-        out.add(techniques("spear_techniques", "Техніки списа", SPEAR_TECHNIQUES, p.techniqueTotals));
+        out.add(techniques("mace_techniques", Texts.METRIC_MACE, MACE_TECHNIQUES, p.techniqueTotals));
+        out.add(techniques("spear_techniques", Texts.METRIC_SPEAR, SPEAR_TECHNIQUES, p.techniqueTotals));
         return out;
     }
 
     private static Metric review(ReviewMetric m, List<FightSample> window) {
         Double value = m.value(window);
-        if (value == null) return new Metric(m.key, m.label, null, null, null);
-        return new Metric(m.key, m.label, PlayerReviewAnalyzer.format(value, m.unit), round3(m.score(value)), null);
+        if (value == null) return new Metric(m.key, m.label.of(), null, null, null);
+        return new Metric(m.key, m.label.of(), PlayerReviewAnalyzer.format(value, m.unit), round3(m.score(value)),
+                null);
     }
 
-    private static Metric techniques(String key, String label, List<String> names, Map<String, Integer> totals) {
+    private static Metric techniques(String key, Text label, List<String> names, Map<String, Integer> totals) {
         int sum = names.stream().mapToInt(n -> totals.getOrDefault(n, 0)).sum();
-        if (sum == 0) return new Metric(key, label, null, null, null);
+        if (sum == 0) return new Metric(key, label.of(), null, null, null);
         String detail = names.stream().filter(n -> totals.getOrDefault(n, 0) > 0)
                 .sorted(Comparator.comparingInt((String n) -> totals.get(n)).reversed())
                 .map(n -> n + " ×" + totals.get(n)).collect(Collectors.joining(", "));
-        return new Metric(key, label, String.valueOf(sum), null, detail);
+        return new Metric(key, label.of(), Msg.literal(String.valueOf(sum)), null, detail);
     }
 
     private static String pct(double v) {

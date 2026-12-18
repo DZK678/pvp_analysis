@@ -2,6 +2,7 @@ package dev.pvpanalysis.network;
 
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.text.Msg;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -26,6 +27,8 @@ public record OpenDossierPayload(DossierView view) implements CustomPacketPayloa
     /** Limits for one string and one list; longer data is cut when written and refused when read. */
     static final int MAX_TEXT = 512;
     static final int MAX_ITEMS = 32;
+    static final int MAX_ARGS = 8;
+    static final int MAX_DEPTH = 4;
 
     @Override
     public Type<OpenDossierPayload> type() {
@@ -54,14 +57,15 @@ public record OpenDossierPayload(DossierView view) implements CustomPacketPayloa
         list(buf, v.styleTags(), OpenDossierPayload::text);
         list(buf, v.metrics(), (b, m) -> {
             text(b, m.key());
-            text(b, m.label());
-            nullableText(b, m.value());
+            msg(b, m.label());
+            b.writeBoolean(m.value() != null);
+            if (m.value() != null) msg(b, m.value());
             nullableDouble(b, m.score());
             nullableText(b, m.detail());
         });
         list(buf, v.strengths(), OpenDossierPayload::insight);
         list(buf, v.weaknesses(), OpenDossierPayload::insight);
-        list(buf, v.recommendations(), OpenDossierPayload::text);
+        list(buf, v.recommendations(), OpenDossierPayload::msg);
     }
 
     static DossierView read(FriendlyByteBuf buf) {
@@ -70,22 +74,54 @@ public record OpenDossierPayload(DossierView view) implements CustomPacketPayloa
                 nullableDouble(buf), buf.readDouble(), buf.readDouble(), buf.readDouble(),
                 buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readDouble(),
                 list(buf, OpenDossierPayload::text),
-                list(buf, b -> new DossierView.Metric(text(b), text(b), nullableText(b), nullableDouble(b),
-                        nullableText(b))),
+                list(buf, b -> new DossierView.Metric(text(b), msg(b), b.readBoolean() ? msg(b) : null,
+                        nullableDouble(b), nullableText(b))),
                 list(buf, OpenDossierPayload::insight), list(buf, OpenDossierPayload::insight),
-                list(buf, OpenDossierPayload::text));
+                list(buf, OpenDossierPayload::msg));
     }
 
     private static void insight(FriendlyByteBuf buf, DossierView.Insight i) {
         text(buf, i.key());
-        text(buf, i.label());
-        text(buf, i.value());
-        text(buf, i.target());
-        text(buf, i.gap());
+        msg(buf, i.label());
+        msg(buf, i.value());
+        msg(buf, i.target());
+        msg(buf, i.gap());
     }
 
     private static DossierView.Insight insight(FriendlyByteBuf buf) {
-        return new DossierView.Insight(text(buf), text(buf), text(buf), text(buf), text(buf));
+        return new DossierView.Insight(text(buf), msg(buf), msg(buf), msg(buf), msg(buf));
+    }
+
+    private static void msg(FriendlyByteBuf buf, Msg m) {
+        msg(buf, m, 0);
+    }
+
+    /** Key, English fallback and arguments; too deep or too many arguments is sent as English text. */
+    private static void msg(FriendlyByteBuf buf, Msg m, int depth) {
+        if (depth >= MAX_DEPTH || m.args().size() > MAX_ARGS) m = Msg.literal(m.english());
+        text(buf, m.key());
+        text(buf, m.fallback());
+        buf.writeVarInt(m.args().size());
+        for (Object arg : m.args()) {
+            buf.writeBoolean(arg instanceof Msg);
+            if (arg instanceof Msg inner) msg(buf, inner, depth + 1);
+            else text(buf, (String) arg);
+        }
+    }
+
+    private static Msg msg(FriendlyByteBuf buf) {
+        return msg(buf, 0);
+    }
+
+    private static Msg msg(FriendlyByteBuf buf, int depth) {
+        if (depth >= MAX_DEPTH) throw new DecoderException("Dossier text nested too deep");
+        String key = text(buf);
+        String fallback = text(buf);
+        int size = buf.readVarInt();
+        if (size < 0 || size > MAX_ARGS) throw new DecoderException("Too many text arguments: " + size);
+        List<Object> args = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) args.add(buf.readBoolean() ? msg(buf, depth + 1) : text(buf));
+        return new Msg(key, fallback, args);
     }
 
     private static void text(FriendlyByteBuf buf, String s) {

@@ -21,6 +21,8 @@ import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import dev.pvpanalysis.core.rating.SoftEloCalculator;
 import dev.pvpanalysis.core.storage.StorageManager;
 import dev.pvpanalysis.core.technique.TechniqueDetector;
+import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Texts;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -43,7 +45,7 @@ public final class PvpAnalysis {
     public final WebhookExporter webhook;
     private final FightProcessor processor;
     private final LongSupplier clock;
-    private final BiConsumer<UUID, String> notifier;
+    private final BiConsumer<UUID, Msg> notifier;
 
     /**
      * @param snapshots name and gear of an online player
@@ -52,7 +54,7 @@ public final class PvpAnalysis {
      */
     public PvpAnalysis(Path configFile, Path dataDir, LongSupplier clock,
                        Function<UUID, PlayerSnapshot> snapshots, Function<UUID, List<ItemInfo>> killLogger,
-                       BiConsumer<UUID, String> notifier) throws IOException {
+                       BiConsumer<UUID, Msg> notifier) throws IOException {
         this.clock = clock;
         this.notifier = notifier;
         config = new ConfigManager(configFile);
@@ -91,7 +93,7 @@ public final class PvpAnalysis {
 
     private void onFightStart(CombatSession session) {
         if (config.get().silentTracking) return;
-        for (ParticipantState p : session.participants()) notifier.accept(p.uuid, "§7[PvP] §fБій розпочато");
+        for (ParticipantState p : session.participants()) notifier.accept(p.uuid, Texts.FIGHT_STARTED.of());
     }
 
     private void onFightEnd(CombatSession session) {
@@ -102,10 +104,13 @@ public final class PvpAnalysis {
         if (record.valid) webhook.sendFight(record);
         if (c.silentTracking) return;
         for (FightRecord.Participant p : record.participants) {
-            notifier.accept(p.uuid, String.format(java.util.Locale.ROOT,
-                    "§7[PvP] §fБій завершено: Ело %+.1f, Скіл %+.1f%s", p.eloAfter - p.eloBefore,
-                    p.skillAfter - p.skillBefore, record.valid ? "" : " §7(не зараховано)"));
+            notifier.accept(p.uuid, (record.valid ? Texts.FIGHT_ENDED : Texts.FIGHT_ENDED_UNCOUNTED).of(
+                    signed(p.eloAfter - p.eloBefore), signed(p.skillAfter - p.skillBefore)));
         }
+    }
+
+    private static String signed(double v) {
+        return String.format(java.util.Locale.ROOT, "%+.1f", v);
     }
 
     private void applyDecay() {

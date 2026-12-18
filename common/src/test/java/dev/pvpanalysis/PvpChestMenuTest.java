@@ -66,11 +66,11 @@ class PvpChestMenuTest {
         assertTrue(head.is(Items.PLAYER_HEAD));
         assertEquals("Alex", name(head));
         assertEquals("Alex", head.get(DataComponents.PROFILE).name().orElseThrow());
-        assertTrue(lore(head).stream().anyMatch(l -> l.startsWith("Ело: ")), "elo: " + lore(head));
+        assertTrue(lore(head).stream().anyMatch(l -> l.startsWith("Elo: ")), "elo: " + lore(head));
 
         ItemStack tier = c.getItem(DossierChestLayout.TIER);
         assertTrue(tier.is(Items.NETHER_STAR));
-        assertTrue(name(tier).startsWith("Тір "), name(tier));
+        assertTrue(name(tier).startsWith("Tier "), name(tier));
         assertTrue(c.getItem(DossierChestLayout.STYLE).is(Items.NAME_TAG));
 
         int filled = 0;
@@ -78,17 +78,17 @@ class PvpChestMenuTest {
             ItemStack pane = c.getItem(DossierChestLayout.PROGRESS_FROM + i);
             assertTrue(pane.is(Items.LIME_STAINED_GLASS_PANE) || pane.is(Items.LIGHT_GRAY_STAINED_GLASS_PANE));
             if (pane.is(Items.LIME_STAINED_GLASS_PANE)) filled++;
-            assertTrue(name(pane).startsWith("Прогрес до ") || name(pane).equals("Максимальний тір"));
+            assertTrue(name(pane).startsWith("Progress to ") || name(pane).equals("Top tier"));
         }
         assertTrue(filled <= DossierChestLayout.PROGRESS_SLOTS);
 
         ItemStack sword = c.getItem(19);
         assertTrue(sword.is(Items.DIAMOND_SWORD));
-        assertEquals("Заряд атаки", name(sword));
-        assertTrue(lore(sword).contains("Значення: 80%"), lore(sword).toString());
+        assertEquals("Attack charge", name(sword));
+        assertTrue(lore(sword).contains("Value: 80%"), lore(sword).toString());
         assertFalse(sword.get(DataComponents.ATTRIBUTE_MODIFIERS).showInTooltip(), "no attack damage tooltip");
         assertTrue(c.getItem(22).is(Items.SHIELD));
-        assertTrue(lore(c.getItem(22)).contains("Парирувань щитом: 2"));
+        assertTrue(lore(c.getItem(22)).contains("Shield parries: 2"));
         assertTrue(c.getItem(28).is(Items.TOTEM_OF_UNDYING));
         assertTrue(lore(c.getItem(29)).get(0).startsWith("N/A"), "heals not measured");
         assertTrue(c.getItem(30).is(Items.MACE));

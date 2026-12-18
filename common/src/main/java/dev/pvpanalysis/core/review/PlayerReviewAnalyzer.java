@@ -6,6 +6,8 @@ import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
+import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Texts;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -58,27 +60,20 @@ public final class PlayerReviewAnalyzer {
                 .sorted(Comparator.comparingDouble((Measured m) -> targetScore - m.score).reversed())
                 .limit(MAX_WEAKNESSES).forEach(m -> r.weaknesses.add(result(m, targetScore)));
 
-        if (r.fightsToRank != null) {
-            r.recommendations.add(String.format(Locale.ROOT,
-                    "Зіграй ще %d валідних боїв, щоб отримати тір.", r.fightsToRank));
-        }
-        if (window.isEmpty()) {
-            r.recommendations.add("Ще немає зарахованих боїв: зіграй кілька чесних боїв, щоб з'явився розбір.");
-        }
-        for (PlayerReview.MetricResult w : r.weaknesses) r.recommendations.add(advice(w, window));
+        if (r.fightsToRank != null) r.advice.add(Texts.ADVICE_RANK_UP.of(r.fightsToRank));
+        if (window.isEmpty()) r.advice.add(Texts.ADVICE_NO_FIGHTS.of());
+        for (PlayerReview.MetricResult w : r.weaknesses) r.advice.add(advice(w, window));
         if (!window.isEmpty() && r.weaknesses.isEmpty()) {
-            r.recommendations.add(r.nextTier == null
-                    ? "Усі виміряні метрики на рівні HT1: тримай форму й стабільність."
-                    : "Усі виміряні метрики вже на рівні " + r.targetTier
-                    + ": набирай Skill Score, вигравай бої з мінімумом отриманої шкоди.");
+            r.advice.add(r.nextTier == null ? Texts.ADVICE_ALL_AT_TOP.of() : Texts.ADVICE_ALL_AT_TARGET.of(r.targetTier));
         }
+        r.advice.forEach(m -> r.recommendations.add(m.english()));
         return r;
     }
 
     private static PlayerReview.MetricResult result(Measured m, double targetScore) {
         PlayerReview.MetricResult r = new PlayerReview.MetricResult();
         r.metric = m.metric.key;
-        r.label = m.metric.label;
+        r.label = m.metric.label.english();
         r.unit = m.metric.unit;
         boolean ticks = m.metric.unit.equals("ticks");
         r.value = ticks ? round(m.value) : round3(m.value);
@@ -88,45 +83,36 @@ public final class PlayerReviewAnalyzer {
     }
 
     /** One concrete tip per weakness, quoting the current value and the target. */
-    static String advice(PlayerReview.MetricResult w, List<FightSample> window) {
-        String now = format(w.value, w.unit);
-        String need = format(w.target, w.unit);
+    static Msg advice(PlayerReview.MetricResult w, List<FightSample> window) {
+        Msg now = format(w.value, w.unit);
+        Msg need = format(w.target, w.unit);
         return switch (w.metric) {
-            case "damage_ratio" -> "Розмін шкоди " + now + " → треба " + need
-                    + ": не розмінюйся ударами, відходь після комбо й не бий, поки ворог має перевагу в позиції.";
-            case "attack_charge" -> "Заряд атаки " + now + " → треба " + need
-                    + ": не спам кліками, бий у ритм перезарядки зброї (повна смужка під прицілом).";
-            case "mechanics" -> mechanicsAdvice(now, need, window);
-            case "defense" -> "Захист " + now + " → треба " + need
-                    + ": піднімай щит перед самим ударом (парирування), а при отриманні удару стрибай (jump reset).";
-            case "retotem" -> "Ретотем " + now + " → треба " + need
-                    + ": тримай тотем у хотбарі й одразу після спрацювання повертай його в ліву руку (клавіша F).";
-            case "heal_efficiency" -> "Корисний хіл " + now + " → треба " + need
-                    + ": не їж яблука й не пий лікування з майже повним HP, не кидай зілля лікування під ворога.";
-            case "consistency" -> "Стабільність " + now + " → треба " + need
-                    + ": доводь вигідні бої до перемоги й виходь із програшних вчасно, а не на останньому серці.";
-            default -> w.label + ": " + now + " → треба " + need + ".";
+            case "damage_ratio" -> Texts.ADVICE_DAMAGE_RATIO.of(now, need);
+            case "attack_charge" -> Texts.ADVICE_ATTACK_CHARGE.of(now, need);
+            case "mechanics" -> Texts.ADVICE_MECHANICS.of(now, need, mechanicsTip(window));
+            case "defense" -> Texts.ADVICE_DEFENSE.of(now, need);
+            case "retotem" -> Texts.ADVICE_RETOTEM.of(now, need);
+            case "heal_efficiency" -> Texts.ADVICE_HEAL.of(now, need);
+            case "consistency" -> Texts.ADVICE_CONSISTENCY.of(now, need);
+            default -> Texts.ADVICE_GENERIC.of(Texts.metric(w.metric, w.label).of(), now, need);
         };
     }
 
-    private static String mechanicsAdvice(String now, String need, List<FightSample> window) {
+    /** The weakest part of Mechanics: crits, then combos, then techniques. */
+    private static Msg mechanicsTip(List<FightSample> window) {
         Double crits = FightProcessor.weightedMean(window, f -> f.critRate, f -> 1);
         Double combo = FightProcessor.weightedMean(window, f -> (double) f.maxCombo, f -> 1);
-        String tip;
-        if (crits != null && crits < 0.4) {
-            tip = "більше критів: бий у падінні після стрибка (зараз крити " + Math.round(crits * 100) + "%)";
-        } else if (combo != null && combo < 3) {
-            tip = "будуй комбо: 3+ удари поспіль без відповіді (зараз у середньому "
-                    + String.format(Locale.ROOT, "%.1f", combo) + ")";
-        } else {
-            tip = "додай техніки: Stun Slam, Shield Punish, Breach Swap, Wind Charge з булавою";
+        if (crits != null && crits < 0.4) return Texts.ADVICE_MECHANICS_CRITS.of(Math.round(crits * 100) + "%");
+        if (combo != null && combo < 3) {
+            return Texts.ADVICE_MECHANICS_COMBO.of(String.format(Locale.ROOT, "%.1f", combo));
         }
-        return "Механіка " + now + " → треба " + need + ": " + tip + ".";
+        return Texts.ADVICE_MECHANICS_TECHNIQUES.of();
     }
 
-    /** Ratios as percent, ticks as ticks. */
-    public static String format(double value, String unit) {
-        return unit.equals("ticks") ? String.format(Locale.ROOT, "%.1f тіків", value) : Math.round(value * 100) + "%";
+    /** Ratios as a percentage, ticks as "N ticks". */
+    public static Msg format(double value, String unit) {
+        return unit.equals("ticks") ? Texts.TICKS.of(String.format(Locale.ROOT, "%.1f", value))
+                : Msg.literal(Math.round(value * 100) + "%");
     }
 
     private static double round(double v) {

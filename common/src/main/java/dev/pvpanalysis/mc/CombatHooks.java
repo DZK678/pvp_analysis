@@ -10,8 +10,11 @@ import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.model.WeaponKind;
 import dev.pvpanalysis.core.technique.SpearMatcher;
+import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Texts;
 import dev.pvpanalysis.mixin.PlayerListInvoker;
 import dev.pvpanalysis.mixin.ServerCommonPacketListenerImplAccessor;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.Connection;
@@ -466,8 +469,11 @@ public final class CombatHooks {
         return p == null ? new PlayerSnapshot(id.toString(), List.of()) : ItemConverter.snapshot(p);
     }
 
-    private static void notifyPlayer(UUID id, String text) {
+    private static void notifyPlayer(UUID id, Msg text) {
         ServerPlayer p = server.getPlayerList().getPlayer(id);
-        if (p != null) p.sendSystemMessage(Component.literal(text));
+        if (p != null) {
+            p.sendSystemMessage(Chat.of(Texts.NOTIFY_PREFIX.of()).withStyle(ChatFormatting.GRAY)
+                    .append(Component.literal(" ")).append(Chat.of(text).withStyle(ChatFormatting.WHITE)));
+        }
     }
 }

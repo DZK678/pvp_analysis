@@ -2,7 +2,7 @@
 
 # PvP Analysis
 
-**Server-side PvP analytics for Minecraft 1.21.1 (Fabric and NeoForge).** The mod quietly watches player fights, rates skill, recognises techniques, tracks what each fight cost, and exports everything as JSON. Players don't need to install anything; those who do get a custom dossier screen.
+**PvP analytics for Minecraft 1.21.1 servers (Fabric and NeoForge).** Tracks every fight on your server: rates skill, spots techniques, counts what each fight cost and exports it all as JSON. Players don't need the mod. If they install it, they get a dossier screen.
 
 ## Features
 
@@ -17,9 +17,10 @@
 - **Fair combat-log handling:** tells quitting apart from lost connections, kicks and server restarts.
 - **Anti-farm rules:** AFK kills don't count, and repeat fights against the same opponent don't change Elo.
 - **1v1 and group fights:** Elo for a kill is split by damage share.
-- **Dossier menu:** `/pvp menu` shows tier, progress, metrics and the review. Vanilla players get a read-only chest menu; players with the mod installed get a custom screen and an optional hotkey. See [Dossier menu](#dossier-menu).
+- **Dossier menu:** `/pvp menu` puts tier, progress, metrics and the review in one window: a chest menu on vanilla clients, a custom screen with the mod. See [Dossier menu](#dossier-menu).
 - **Silent by default:** players get no messages unless they run a command.
-- **Made for bots:** JSON files, an optional webhook, and 7- or 30-day player dossiers.
+- **English and Ukrainian:** chat is English by default; players with the mod see their game language.
+- **Bot-friendly:** JSON files, an optional webhook, and 7- or 30-day player dossiers.
 
 ## Installation
 
@@ -28,9 +29,11 @@ Requires a dedicated server with Java 21. Put the jar for your loader in `mods/`
 - **Fabric:** `pvp_analysis-fabric-1.21.1-1.0.0.jar` and [Fabric API](https://modrinth.com/mod/fabric-api)
 - **NeoForge 21.1.x:** `pvp_analysis-neoforge-1.21.1-1.0.0.jar`
 
-**Clients (optional):** the same jar in a client's `mods/` (with Fabric API on Fabric) adds the custom dossier screen and the hotkey. Vanilla clients can still join and use every command; `/pvp menu` opens a chest menu for them. The client part does nothing in singleplayer and works with any server: on a server without the mod the hotkey only shows a notice.
+**Clients (optional):** put the same jar in a client's `mods/` (plus Fabric API on Fabric) for the dossier screen, the hotkey and translated chat. Vanilla clients join as usual, use every command and get a chest menu from `/pvp menu`. The client part does nothing in singleplayer, and a modded client can still join servers without the mod.
 
-> Command output is currently in Ukrainian only.
+### Language
+
+All server text is sent as translation keys with an English fallback. Vanilla clients see English. Clients with the mod see their game language; English and Ukrainian are included. Fight records, dossiers and the webhook are always in English.
 
 ## Commands
 
@@ -114,14 +117,14 @@ Metrics are averaged over the Skill Score window. A metric that no fight in the 
 
 ## Dossier menu
 
-`/pvp menu [player]` shows the same data as `/pvp stats` and `/pvp review` in one window. Players can also click **[Відкрити меню]** under the chat output of those two commands. The server picks the interface for each player:
+`/pvp menu [player]` shows the same data as `/pvp stats` and `/pvp review` in one window. Players can also click **[Open menu]** under the output of those two commands. What opens depends on the client:
 
-- **Client with the mod:** the server sends the data in an optional `pvp_analysis:open_dossier` packet and the client opens its own screen. The header shows the name, tier, Skill Score, Elo with peak, fight record and style tags. Below it is the tier ladder `LT6 → … → HT1` with the current tier highlighted and a bar of progress to the next tier. The left column lists core metrics with a bar and a mark for the target tier's benchmark; metrics that were never measured show `N/A`, and technique counts appear when hovered. The right column lists strengths, weaknesses with the gap to the target tier, and recommendations. Both columns scroll. Close with `Esc` or the **Close** button. Screen labels follow the client's language (English or Ukrainian).
-- **Vanilla client:** a read-only 6-row chest. The top row holds a nether star (tier and progress), the player's head (Skill, Elo, fights) and a name tag (style). The second row is a progress bar of glass panes. On the left are metric items: diamond sword for attack charge, netherite axe for damage ratio, spectral arrow for crits, shield for defense and parries, totem for re-totem speed, golden apple for heal efficiency, mace and trident for mace and spear techniques, blaze powder for mechanics and clock for consistency. On the right are an emerald (strengths), redstone (weaknesses) and a book (recommendations). Green names are at or above the target tier, red below it, grey not measured. Nothing can be taken, moved, swapped or dropped; the barrier closes the menu.
+- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the tier ladder `LT6 → … → HT1` with your tier highlighted and a bar showing progress to the next one. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. The right column has strengths, weaknesses with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it.
+- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (weaknesses), book (tips). A green name means the metric is at the target tier, red means below, grey means no data. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
 
-The hotkey **Open PvP dossier** (unbound by default; set it under *Options → Controls → Key Binds → PvP Analysis*) asks the server for your own dossier with the optional `pvp_analysis:request_dossier` packet. It needs the same permission as `/pvp menu` and works at most once a second.
+**Open PvP dossier** opens your own dossier with a key. It's unbound by default; set it in *Options → Controls → Key Binds → PvP Analysis*. It needs the same permission as `/pvp menu` and works once a second at most.
 
-Both packets are registered as optional on NeoForge and only sent to clients that announced them on Fabric, so the mod never stops a vanilla client from joining.
+Under the hood the server sends the data in the `pvp_analysis:open_dossier` packet and the hotkey uses `pvp_analysis:request_dossier`. Both are optional (registered as optional on NeoForge, sent only to clients that support them on Fabric), so vanilla clients never get kicked over them.
 
 ## Techniques and metrics
 
@@ -262,9 +265,9 @@ The mod sends valid fights and exported dossiers as JSON `POST` requests. If a t
   "next_tier": "LT3",
   "target_tier": "LT3",
   "points_to_next_tier": 30.0,
-  "strengths": [{"metric": "heal_efficiency", "label": "Ефективність хілу", "unit": "ratio", "value": 1.0, "target": 0.63, "gap": 0.37}],
-  "weaknesses": [{"metric": "retotem", "label": "Швидкість ретотему", "unit": "ticks", "value": 30.0, "target": 17.32, "gap": 12.68}],
-  "recommendations": ["Ретотем 30.0 тіків → треба 17.3 тіків: ..."]
+  "strengths": [{"metric": "heal_efficiency", "label": "Heal efficiency", "unit": "ratio", "value": 1.0, "target": 0.63, "gap": 0.37}],
+  "weaknesses": [{"metric": "retotem", "label": "Re-totem speed", "unit": "ticks", "value": 30.0, "target": 17.32, "gap": 12.68}],
+  "recommendations": ["Re-totem 30.0 ticks, need 17.3 ticks. Keep a totem in your hotbar and swap it to your offhand (F) right after a pop."]
 }
 ```
 

@@ -6,6 +6,8 @@ import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.review.DossierView;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
+import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Texts;
 import dev.pvpanalysis.network.OpenDossierPayload;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
@@ -88,10 +90,11 @@ class OpenDossierPayloadTest {
         assertNull(v.provisionalTier());
         assertTrue(v.tierProgress() >= 0 && v.tierProgress() <= 1);
         DossierView.Metric mace = metric(v, "mace_techniques");
-        assertEquals("4", mace.value());
+        assertEquals("4", mace.value().english());
         assertEquals("stun_slam ×3, pearl_mace ×1", mace.detail());
-        assertEquals("2", metric(v, "shield_parries").value());
-        assertEquals("12.0 тіків", metric(v, "retotem").value());
+        assertEquals("2", metric(v, "shield_parries").value().english());
+        assertEquals("12.0 ticks", metric(v, "retotem").value().english());
+        assertEquals("metric.pvp_analysis.retotem", metric(v, "retotem").label().key());
         assertFalse(metric(v, "heal_efficiency").measured(), "no heals, so N/A");
         assertFalse(metric(v, "spear_techniques").measured());
     }
@@ -99,14 +102,14 @@ class OpenDossierPayloadTest {
     @Test
     void longDataIsCutWhenWrittenAndRefusedWhenRead() {
         DossierView v = view(profile(c, 12, 0.6));
-        List<String> many = new ArrayList<>(Collections.nCopies(100, "x".repeat(2000)));
+        List<Msg> many = new ArrayList<>(Collections.nCopies(100, Msg.literal("x".repeat(2000))));
         DossierView big = new DossierView(v.uuid(), v.name(), v.tier(), v.provisionalTier(), v.fightsToRank(),
                 v.nextTier(), v.targetTier(), v.tierProgress(), v.pointsToNextTier(), v.skill(), v.elo(),
                 v.peakElo(), v.validFights(), v.wins(), v.losses(), v.draws(), v.targetScore(), v.styleTags(),
                 v.metrics(), v.strengths(), v.weaknesses(), many);
         DossierView decoded = roundTrip(big);
         assertEquals(32, decoded.recommendations().size());
-        assertEquals(512, decoded.recommendations().get(0).length());
+        assertEquals(512, decoded.recommendations().get(0).fallback().length());
 
         FriendlyByteBuf hostile = new FriendlyByteBuf(Unpooled.buffer());
         OpenDossierPayload.CODEC.encode(hostile, new OpenDossierPayload(v));
@@ -121,6 +124,21 @@ class OpenDossierPayloadTest {
         forged.writerIndex(listsStart);
         forged.writeVarInt(1_000_000);
         assertThrows(DecoderException.class, () -> OpenDossierPayload.CODEC.decode(forged));
+    }
+
+    @Test
+    void nestedMessagesKeepTheirKeysAndArguments() {
+        DossierView v = view(profile(c, 12, 0.6));
+        Msg nested = Texts.ADVICE_MECHANICS.of(Msg.literal("40%"), Msg.literal("70%"),
+                Texts.ADVICE_MECHANICS_COMBO.of("2.5"));
+        DossierView withTip = new DossierView(v.uuid(), v.name(), v.tier(), v.provisionalTier(), v.fightsToRank(),
+                v.nextTier(), v.targetTier(), v.tierProgress(), v.pointsToNextTier(), v.skill(), v.elo(),
+                v.peakElo(), v.validFights(), v.wins(), v.losses(), v.draws(), v.targetScore(), v.styleTags(),
+                v.metrics(), v.strengths(), v.weaknesses(), List.of(nested));
+        Msg decoded = roundTrip(withTip).recommendations().get(0);
+        assertEquals(nested, decoded);
+        assertEquals("pvp_analysis.advice.mechanics", decoded.key());
+        assertEquals(nested.english(), decoded.english());
     }
 
     private static DossierView.Metric metric(DossierView v, String key) {

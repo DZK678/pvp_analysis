@@ -1,0 +1,168 @@
+package dev.pvpanalysis.core.text;
+
+/**
+ * Every translatable server message. The English text here is the fallback a vanilla client shows and must equal
+ * the value in {@code en_us.json}; {@code uk_ua.json} needs the same key with the same number of {@code %s}.
+ * {@code TranslationCatalogTest} checks both.
+ */
+public final class Texts {
+    private Texts() {
+    }
+
+    /** The label of a review or dossier metric, by its stable key such as damage_ratio. */
+    public static Text metric(String key, String english) {
+        return new Text("metric.pvp_analysis." + key, english);
+    }
+
+    private static Text t(String key, String english) {
+        return new Text("pvp_analysis." + key, english);
+    }
+
+    // ---- General ----
+    public static final Text NO_DATA = t("no_data", "No fights recorded yet");
+    public static final Text NEED_PLAYER = t("need_player", "Name a player");
+    public static final Text NO_PERMISSION = t("no_permission", "You can't view other players' data");
+    public static final Text PLAYERS_ONLY = t("players_only", "Only players can open the menu");
+    public static final Text TOO_OFTEN = t("too_often", "Too fast, try again in a second");
+    public static final Text HISTORY_FAILED = t("history_failed", "Couldn't read the fight history");
+    public static final Text PERIOD = t("period", "Period: %s");
+    public static final Text OPEN_MENU = t("open_menu", "[Open menu]");
+    public static final Text TICKS = t("ticks", "%s ticks");
+    /** A label and its value, and a comma-separated pair; languages may reorder them. */
+    public static final Text LABELLED = t("labelled", "%s %s");
+    public static final Text JOINED = t("joined", "%s, %s");
+    public static final Text NOTIFY_PREFIX = t("notify.prefix", "[PvP]");
+    public static final Text FIGHT_STARTED = t("notify.fight_started", "Fight started");
+    public static final Text FIGHT_ENDED = t("notify.fight_ended", "Fight over: Elo %s, Skill %s");
+    public static final Text FIGHT_ENDED_UNCOUNTED = t("notify.fight_ended_uncounted",
+            "Fight over (not counted): Elo %s, Skill %s");
+
+    // ---- /pvp stats ----
+    public static final Text STATS_HEADER = t("stats.header", "Stats: %s");
+    public static final Text SKILL = t("stats.skill", "Skill Score");
+    public static final Text TIER = t("stats.tier", "Tier");
+    public static final Text UNRANKED_LEFT = t("stats.unranked", "UNRANKED (%s more valid fights)");
+    public static final Text ELO_FORM = t("stats.elo", "Elo (form)");
+    public static final Text ELO_VALUE = t("stats.elo_value", "%s (peak %s)");
+    public static final Text FIGHTS = t("stats.fights", "Fights");
+    public static final Text FIGHTS_VALUE = t("stats.fights_value", "%s valid, %sW / %sL / %sD");
+    public static final Text FIGHTS_VALUE_LOGS = t("stats.fights_value_logs",
+            "%s valid, %sW / %sL / %sD, %s combat logs");
+    public static final Text AVG_DAMAGE = t("stats.avg_damage", "Avg damage");
+    public static final Text DAMAGE_VALUE = t("stats.damage_value", "%s dealt / %s taken");
+    public static final Text AVG_METRICS = t("stats.avg_metrics", "Avg metrics");
+    public static final Text AVG_METRICS_VALUE = t("stats.avg_metrics_value", "crits %s, combo %s, spent %s");
+    public static final Text MECHANICS = t("stats.mechanics", "Mechanics");
+    public static final Text MECHANICS_CHARGE = t("stats.mechanics_charge", "attack charge %s");
+    public static final Text MECHANICS_RETOTEM = t("stats.mechanics_retotem", "re-totem %s ticks");
+    public static final Text STYLE = t("stats.style", "Style");
+    public static final Text COEFFICIENTS = t("stats.coefficients", "Coefficients");
+    public static final Text TECHNIQUES = t("stats.techniques", "Techniques");
+
+    // ---- /pvp top ----
+    public static final Text TOP_SKILL = t("top.skill", "Top by Skill Score");
+    public static final Text TOP_ELO = t("top.elo", "Top by Elo (current form)");
+    public static final Text TOP_EMPTY = t("top.empty", "Empty");
+    public static final Text TOP_EMPTY_VALUE = t("top.empty_value", "needs at least %s valid fights");
+    public static final Text TOP_ROW_SKILL = t("top.row_skill", "%s (Elo %s)");
+    public static final Text TOP_ROW_ELO = t("top.row_elo", "%s (Skill %s)");
+
+    // ---- /pvp review ----
+    public static final Text REVIEW_HEADER = t("review.header", "Review: %s");
+    public static final Text TIER_PROVISIONAL = t("review.tier_provisional", "%s (about %s, %s more fights)");
+    public static final Text TIER_SKILL = t("review.tier_skill", "%s, Skill %s");
+    public static final Text PROGRESS = t("review.progress", "Progress");
+    public static final Text PROGRESS_MAX = t("review.progress_max", "top tier, compared with the HT1 benchmark");
+    public static final Text PROGRESS_NEXT = t("review.progress_next", "%s Skill to %s");
+    public static final Text STRENGTHS = t("review.strengths", "Strengths");
+    public static final Text WEAKNESS = t("review.weakness", "%s / need %s for %s");
+
+    // ---- /pvp last ----
+    public static final Text LAST_HEADER = t("last.header", "Last fight: %s (%s, %s s)");
+    public static final Text OPPONENTS = t("last.opponents", "Opponents");
+    public static final Text RESULT = t("last.result", "Result");
+    public static final Text WIN = t("last.win", "win");
+    public static final Text LOSS = t("last.loss", "loss");
+    public static final Text LOSS_TIMEOUT = t("last.loss_timeout", "loss (lost connection, didn't come back)");
+    public static final Text LOSS_QUIT = t("last.loss_quit", "loss (left mid-fight)");
+    public static final Text DRAW = t("last.draw", "draw");
+    public static final Text NOT_COUNTED = t("last.not_counted", "%s, fight not counted");
+    public static final Text REPEAT_OPPONENT = t("last.repeat_opponent", "%s, repeat opponent, no Elo");
+    public static final Text DAMAGE = t("last.damage", "Damage");
+    public static final Text HITS = t("last.hits", "Hits");
+    public static final Text HITS_VALUE = t("last.hits_value", "%s, crits %s, max combo %s, shields broken %s");
+    public static final Text HITS_VALUE_RANGED = t("last.hits_value_ranged",
+            "%s, crits %s, max combo %s, shields broken %s, bow accuracy %s");
+    public static final Text ATTACK_CHARGE = t("last.attack_charge", "Attack charge");
+    public static final Text ON_AVERAGE = t("last.on_average", "%s on average");
+    public static final Text DEFENSE = t("last.defense", "Defense");
+    public static final Text DEFENSE_VALUE = t("last.defense_value",
+            "%s shield blocks (%s parries), %s jump-resets on %s hits taken");
+    public static final Text TOTEMS = t("last.totems", "Totems popped");
+    public static final Text TOTEMS_VALUE = t("last.totems_value", "%s (everything spent: %s)");
+    public static final Text TOTEMS_VALUE_RETOTEM = t("last.totems_value_retotem",
+            "%s (everything spent: %s), re-totem in %s ticks on average");
+    public static final Text HEALS = t("last.heals", "Heals");
+    public static final Text HEALS_VALUE = t("last.heals_value", "%s (%s wasted, %s healed an opponent)");
+    public static final Text CONSUMABLES = t("last.consumables", "Consumables");
+    public static final Text ARMOR_WEAR = t("last.armor_wear", "Armor wear");
+    public static final Text LOST_LOOT = t("last.lost_loot", "Lost loot");
+    public static final Text ELO_SKILL = t("last.elo_skill", "Elo / Skill");
+
+    // ---- /pvp losses, dossier, config ----
+    public static final Text LOSSES_HEADER = t("losses.header", "Losses: %s, last %s");
+    public static final Text LOSSES_FIGHTS = t("losses.fights", "%s, %s lost");
+    public static final Text SPENT_VALUE = t("losses.spent_value", "Value spent");
+    public static final Text TOTAL = t("losses.total", "Total");
+    public static final Text DOSSIER = t("dossier.saved", "Dossier");
+    public static final Text CONFIG_HEADER = t("config.header", "Config");
+    public static final Text CONFIG_UNKNOWN = t("config.unknown", "Unknown setting: %s");
+    public static final Text CONFIG_ERROR = t("config.error", "Error: %s");
+
+    // ---- Review metrics (also the client screen labels) ----
+    public static final Text METRIC_DAMAGE_RATIO = new Text("metric.pvp_analysis.damage_ratio", "Damage ratio");
+    public static final Text METRIC_ATTACK_CHARGE = new Text("metric.pvp_analysis.attack_charge", "Attack charge");
+    public static final Text METRIC_CRIT_RATE = new Text("metric.pvp_analysis.crit_rate", "Crit rate");
+    public static final Text METRIC_MECHANICS = new Text("metric.pvp_analysis.mechanics", "Mechanics");
+    public static final Text METRIC_DEFENSE = new Text("metric.pvp_analysis.defense", "Defense");
+    public static final Text METRIC_SHIELD_PARRIES = new Text("metric.pvp_analysis.shield_parries", "Shield parries");
+    public static final Text METRIC_RETOTEM = new Text("metric.pvp_analysis.retotem", "Re-totem speed");
+    public static final Text METRIC_HEAL_EFFICIENCY = new Text("metric.pvp_analysis.heal_efficiency", "Heal efficiency");
+    public static final Text METRIC_CONSISTENCY = new Text("metric.pvp_analysis.consistency", "Consistency");
+    public static final Text METRIC_MACE = new Text("metric.pvp_analysis.mace_techniques", "Mace techniques");
+    public static final Text METRIC_SPEAR = new Text("metric.pvp_analysis.spear_techniques", "Spear techniques");
+
+    // ---- Review advice ----
+    public static final Text ADVICE_RANK_UP = t("advice.rank_up", "Play %s more valid fights to get a tier.");
+    public static final Text ADVICE_NO_FIGHTS = t("advice.no_fights",
+            "No counted fights yet. Play a few fair fights and the review will show up.");
+    public static final Text ADVICE_DAMAGE_RATIO = t("advice.damage_ratio",
+            "Damage ratio %s, need %s. Stop trading hits: back off after your combo and don't swing into a "
+                    + "player who has the better position.");
+    public static final Text ADVICE_ATTACK_CHARGE = t("advice.attack_charge",
+            "Attack charge %s, need %s. Don't spam-click: let the cooldown bar fill before every hit.");
+    public static final Text ADVICE_MECHANICS = t("advice.mechanics", "Mechanics %s, need %s. %s");
+    public static final Text ADVICE_MECHANICS_CRITS = t("advice.mechanics_crits",
+            "Land more crits: hit on the way down from a jump. Your crit rate is %s.");
+    public static final Text ADVICE_MECHANICS_COMBO = t("advice.mechanics_combo",
+            "Build combos of 3+ hits before they hit back. Your average is %s.");
+    public static final Text ADVICE_MECHANICS_TECHNIQUES = t("advice.mechanics_techniques",
+            "Add techniques: Stun Slam, Shield Punish, Breach Swap, a wind charge into a mace hit.");
+    public static final Text ADVICE_DEFENSE = t("advice.defense",
+            "Defense %s, need %s. Raise your shield just before the hit lands, and jump as you take a hit "
+                    + "to cut the knockback.");
+    public static final Text ADVICE_RETOTEM = t("advice.retotem",
+            "Re-totem %s, need %s. Keep a totem in your hotbar and swap it to your offhand (F) right after a pop.");
+    public static final Text ADVICE_HEAL = t("advice.heal_efficiency",
+            "Useful heals %s, need %s. Don't eat gapples or drink healing near full health, and never splash "
+                    + "healing onto your opponent.");
+    public static final Text ADVICE_CONSISTENCY = t("advice.consistency",
+            "Consistency %s, need %s. Finish fights you're winning, and get out of losing ones early, "
+                    + "not on your last heart.");
+    public static final Text ADVICE_GENERIC = t("advice.generic", "%s %s, need %s.");
+    public static final Text ADVICE_ALL_AT_TOP = t("advice.all_at_top",
+            "Every measured metric is at HT1 level. Keep it up.");
+    public static final Text ADVICE_ALL_AT_TARGET = t("advice.all_at_target",
+            "Every measured metric is already at %s level. Now push your Skill Score: win fights and take "
+                    + "as little damage as you can.");
+}

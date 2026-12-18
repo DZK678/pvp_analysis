@@ -463,11 +463,11 @@ public final class PvpScenarios {
     private static void commands(GameTestHelper h, ServerPlayer a) {
         String name = a.getScoreboardName();
         h.assertTrue(run(h, "pvp stats " + name, 4).stream().anyMatch(l -> l.startsWith("Skill Score")), "stats");
-        h.assertTrue(run(h, "pvp stats " + name, 4).stream().anyMatch(l -> l.startsWith("Тір: ")), "stats tier");
+        h.assertTrue(run(h, "pvp stats " + name, 4).stream().anyMatch(l -> l.startsWith("Tier: ")), "stats tier");
         List<String> review = run(h, "pvp review " + name, 4);
-        h.assertTrue(review.stream().anyMatch(l -> l.startsWith("Тір: ")), "review tier: " + review);
+        h.assertTrue(review.stream().anyMatch(l -> l.startsWith("Tier: ")), "review tier: " + review);
         h.assertTrue(review.stream().anyMatch(l -> l.startsWith("» ")), "review advice: " + review);
-        h.assertTrue(run(h, "pvp review " + name, 0).stream().noneMatch(l -> l.startsWith("Тір: ")),
+        h.assertTrue(run(h, "pvp review " + name, 0).stream().noneMatch(l -> l.startsWith("Tier: ")),
                 "others' review needs permission");
         h.assertTrue(!run(h, "pvp top", 4).isEmpty(), "top");
         h.assertTrue(!run(h, "pvp top elo", 4).isEmpty(), "top elo");
@@ -550,15 +550,15 @@ public final class PvpScenarios {
         a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 3));
         h.runAtTickTime(5, () -> {
             h.assertFalse(DossierNetwork.canSend(a), "a fake client has no mod channel");
-            h.assertTrue(runAs(h, a, "pvp menu", 0).contains("Немає даних про бої"), "no profile yet");
+            h.assertTrue(runAs(h, a, "pvp menu", 0).contains("No fights recorded yet"), "no profile yet");
             CombatHooks.core().storage.getOrCreate(a.getUUID(), a.getScoreboardName(), 1000);
             CombatHooks.core().storage.getOrCreate(b.getUUID(), b.getScoreboardName(), 1000);
-            h.assertTrue(runAs(h, a, "pvp stats", 0).contains("[Відкрити меню]"), "stats has a menu button");
+            h.assertTrue(runAs(h, a, "pvp stats", 0).contains("[Open menu]"), "stats has a menu button");
             h.assertTrue(run(h, "pvp stats " + a.getScoreboardName(), 4).stream()
-                    .noneMatch(l -> l.contains("Відкрити меню")), "no button for the console");
+                    .noneMatch(l -> l.contains("Open menu")), "no button for the console");
             runAs(h, a, "pvp menu " + b.getScoreboardName(), 0);
             h.assertFalse(a.containerMenu instanceof PvpChestMenu, "others' menu needs permission");
-            equal(h, "console reply", List.of("Меню доступне лише гравцям"),
+            equal(h, "console reply", List.of("Only players can open the menu"),
                     run(h, "pvp menu " + a.getScoreboardName(), 4));
 
             runAs(h, a, "pvp menu", 0);

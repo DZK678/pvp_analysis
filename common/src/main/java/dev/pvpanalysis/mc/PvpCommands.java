@@ -15,6 +15,8 @@ import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
+import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Texts;
 import dev.pvpanalysis.mc.menu.DossierMenus;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -24,6 +26,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -130,47 +133,48 @@ public final class PvpCommands {
     private static int withPlayer(CommandContext<CommandSourceStack> c, String name, PlayerAction action) {
         CommandSourceStack s = c.getSource();
         ServerPlayer self = s.getPlayer();
-        if (name == null && self == null) return fail(s, "Вкажіть гравця");
+        if (name == null && self == null) return fail(s, Texts.NEED_PLAYER.of());
         boolean own = name == null || self != null && name.equalsIgnoreCase(self.getScoreboardName());
-        if (!own && !mayViewOthers(s)) return fail(s, "Немає прав переглядати дані інших гравців");
+        if (!own && !mayViewOthers(s)) return fail(s, Texts.NO_PERMISSION.of());
         PlayerProfile p = own ? core().storage.profile(self.getUUID()) : core().storage.findByName(name);
-        return p == null ? fail(s, "Немає даних про бої") : action.run(s, p);
+        return p == null ? fail(s, Texts.NO_DATA.of()) : action.run(s, p);
     }
 
-    // ---- stats / top ----
+    // ---- stats / top / review / menu ----
 
     private static int stats(CommandSourceStack s, PlayerProfile p) {
-        header(s, "Статистика " + p.name);
-        line(s, "Skill Score", num(p.skill) + " / 1000");
-        line(s, "Тір", tierText(p));
-        line(s, "Ело (форма)", num(p.elo) + " (пік " + num(p.peakElo) + ")");
-        line(s, "Бої", p.validFights + " валідних, " + p.wins + "W / " + p.losses + "L / " + p.draws + "D"
-                + (p.combatLogs > 0 ? ", комбат-логів: " + p.combatLogs : ""));
+        header(s, Texts.STATS_HEADER.of(p.name));
+        line(s, Texts.SKILL.of(), lit(num(p.skill) + " / 1000"));
+        line(s, Texts.TIER.of(), tierText(p));
+        line(s, Texts.ELO_FORM.of(), Texts.ELO_VALUE.of(num(p.elo), num(p.peakElo)));
+        line(s, Texts.FIGHTS.of(), p.combatLogs > 0
+                ? Texts.FIGHTS_VALUE_LOGS.of(p.validFights, p.wins, p.losses, p.draws, p.combatLogs)
+                : Texts.FIGHTS_VALUE.of(p.validFights, p.wins, p.losses, p.draws));
         List<FightSample> recent = SkillCalculator.window(p.samples, core().config.get());
         if (!recent.isEmpty()) {
-            line(s, "Середня шкода", num(avg(recent, f -> f.damageDealt)) + " завдано / "
-                    + num(avg(recent, f -> f.damageTaken)) + " отримано");
-            line(s, "Середні метрики", "крити " + pct(avg(recent, f -> f.critRate)) + ", комбо "
-                    + num(avg(recent, f -> f.maxCombo)) + ", витрати " + num(avg(recent, f -> f.consumedValue)));
-            if (p.avgAttackCharge != null || p.avgRetotemTicks != null) {
-                line(s, "Механіка", (p.avgAttackCharge != null ? "заряд атаки " + pct(p.avgAttackCharge) : "")
-                        + (p.avgAttackCharge != null && p.avgRetotemTicks != null ? ", " : "")
-                        + (p.avgRetotemTicks != null ? "ретотем " + num(p.avgRetotemTicks) + " тіків" : ""));
-            }
-            line(s, "Стиль", String.join(", ", p.style.tags()));
-            line(s, "Коефіцієнти", p.style.coefficients().entrySet().stream().filter(e -> e.getValue() >= 0.1)
+            line(s, Texts.AVG_DAMAGE.of(), Texts.DAMAGE_VALUE.of(num(avg(recent, f -> f.damageDealt)),
+                    num(avg(recent, f -> f.damageTaken))));
+            line(s, Texts.AVG_METRICS.of(), Texts.AVG_METRICS_VALUE.of(pct(avg(recent, f -> f.critRate)),
+                    num(avg(recent, f -> f.maxCombo)), num(avg(recent, f -> f.consumedValue))));
+            List<Msg> mechanics = new ArrayList<>();
+            if (p.avgAttackCharge != null) mechanics.add(Texts.MECHANICS_CHARGE.of(pct(p.avgAttackCharge)));
+            if (p.avgRetotemTicks != null) mechanics.add(Texts.MECHANICS_RETOTEM.of(num(p.avgRetotemTicks)));
+            if (!mechanics.isEmpty()) line(s, Texts.MECHANICS.of(), join(mechanics));
+            line(s, Texts.STYLE.of(), lit(String.join(", ", p.style.tags())));
+            line(s, Texts.COEFFICIENTS.of(), lit(p.style.coefficients().entrySet().stream()
+                    .filter(e -> e.getValue() >= 0.1)
                     .sorted(Map.Entry.<String, Double>comparingByValue().reversed()).limit(6)
                     .map(e -> e.getKey() + " " + String.format(Locale.ROOT, "%.2f", e.getValue()))
-                    .collect(Collectors.joining(", ")));
+                    .collect(Collectors.joining(", "))));
         }
-        if (!p.techniqueTotals.isEmpty()) line(s, "Техніки", counts(p.techniqueTotals));
+        if (!p.techniqueTotals.isEmpty()) line(s, Texts.TECHNIQUES.of(), lit(counts(p.techniqueTotals)));
         menuButton(s, p);
         return 1;
     }
 
     private static int menu(CommandSourceStack s, PlayerProfile p) {
         ServerPlayer viewer = s.getPlayer();
-        if (viewer == null) return fail(s, "Меню доступне лише гравцям");
+        if (viewer == null) return fail(s, Texts.PLAYERS_ONLY.of());
         DossierMenus.open(viewer, p);
         return 1;
     }
@@ -179,7 +183,7 @@ public final class PvpCommands {
     private static void menuButton(CommandSourceStack s, PlayerProfile p) {
         if (s.getPlayer() == null) return;
         String command = "/pvp menu " + p.name;
-        s.sendSuccess(() -> Component.literal("[Відкрити меню]").withStyle(style -> style
+        s.sendSuccess(() -> Chat.of(Texts.OPEN_MENU.of()).withStyle(style -> style
                 .withColor(ChatFormatting.GREEN).withUnderlined(true)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(command)))), false);
@@ -188,50 +192,55 @@ public final class PvpCommands {
     private static int top(CommandContext<CommandSourceStack> c, boolean byElo) {
         CommandSourceStack s = c.getSource();
         List<PlayerProfile> top = core().top(byElo);
-        header(s, byElo ? "Топ за Ело (поточна форма)" : "Топ за Skill Score");
-        if (top.isEmpty()) {
-            line(s, "Порожньо", "потрібно щонайменше " + core().config.get().minFightsForTop + " валідних боїв");
-        }
+        header(s, (byElo ? Texts.TOP_ELO : Texts.TOP_SKILL).of());
+        if (top.isEmpty()) line(s, Texts.TOP_EMPTY.of(), Texts.TOP_EMPTY_VALUE.of(core().config.get().minFightsForTop));
         for (int i = 0; i < top.size(); i++) {
             PlayerProfile p = top.get(i);
             String tier = core().tier(p).name();
-            line(s, (i + 1) + ". " + p.name + " [" + tier + "]", byElo ? num(p.elo) + " (Skill " + num(p.skill) + ")"
-                    : num(p.skill) + " (Ело " + num(p.elo) + ")");
+            line(s, lit((i + 1) + ". " + p.name + " [" + tier + "]"), byElo
+                    ? Texts.TOP_ROW_ELO.of(num(p.elo), num(p.skill))
+                    : Texts.TOP_ROW_SKILL.of(num(p.skill), num(p.elo)));
         }
         return top.size();
     }
 
-    private static String tierText(PlayerProfile p) {
+    private static Msg tierText(PlayerProfile p) {
         PvpTier tier = core().tier(p);
-        if (tier != PvpTier.UNRANKED) return tier.name();
-        return "UNRANKED (ще " + (core().config.get().minFightsForTier - p.validFights) + " валідних боїв)";
+        if (tier != PvpTier.UNRANKED) return lit(tier.name());
+        return Texts.UNRANKED_LEFT.of(core().config.get().minFightsForTier - p.validFights);
     }
 
     private static int review(CommandSourceStack s, PlayerProfile p) {
         PlayerReview r = core().review(p);
-        header(s, "Розбір " + p.name);
-        String tier = r.currentTier.name();
-        if (r.provisionalTier != null) tier += " (орієнтовно " + r.provisionalTier + ", ще " + r.fightsToRank + " боїв)";
-        line(s, "Тір", tier + ", Skill " + num(r.skill));
-        line(s, "Прогрес", r.nextTier == null ? "максимальний тір, порівняння з еталоном HT1"
-                : "до " + r.nextTier + " ще " + num(r.pointsToNextTier) + " Skill");
+        header(s, Texts.REVIEW_HEADER.of(p.name));
+        Msg tier = r.provisionalTier == null ? lit(r.currentTier.name())
+                : Texts.TIER_PROVISIONAL.of(r.currentTier.name(), r.provisionalTier.name(), r.fightsToRank);
+        line(s, Texts.TIER.of(), Texts.TIER_SKILL.of(tier, num(r.skill)));
+        line(s, Texts.PROGRESS.of(), r.nextTier == null ? Texts.PROGRESS_MAX.of()
+                : Texts.PROGRESS_NEXT.of(num(r.pointsToNextTier), r.nextTier.name()));
         if (!r.strengths.isEmpty()) {
-            line(s, "Сильні сторони", r.strengths.stream()
-                    .map(m -> m.label + " " + PlayerReviewAnalyzer.format(m.value, m.unit))
-                    .collect(Collectors.joining(", ")));
+            line(s, Texts.STRENGTHS.of(), join(r.strengths.stream().map(PvpCommands::labelled).toList()));
         }
         for (PlayerReview.MetricResult m : r.weaknesses) {
-            s.sendSuccess(() -> Component.literal("✗ " + m.label + ": ").withStyle(ChatFormatting.RED)
-                    .append(Component.literal(PlayerReviewAnalyzer.format(m.value, m.unit) + " / треба "
-                            + PlayerReviewAnalyzer.format(m.target, m.unit) + " для " + r.targetTier)
+            s.sendSuccess(() -> Component.literal("✗ ").withStyle(ChatFormatting.RED)
+                    .append(Chat.of(Texts.metric(m.metric, m.label).of()).withStyle(ChatFormatting.RED))
+                    .append(Component.literal(": ").withStyle(ChatFormatting.RED))
+                    .append(Chat.of(Texts.WEAKNESS.of(PlayerReviewAnalyzer.format(m.value, m.unit),
+                            PlayerReviewAnalyzer.format(m.target, m.unit), r.targetTier.name()))
                             .withStyle(ChatFormatting.WHITE)), false);
         }
-        for (String tip : r.recommendations) {
+        for (Msg tip : r.advice) {
             s.sendSuccess(() -> Component.literal("» ").withStyle(ChatFormatting.AQUA)
-                    .append(Component.literal(tip).withStyle(ChatFormatting.GRAY)), false);
+                    .append(Chat.of(tip).withStyle(ChatFormatting.GRAY)), false);
         }
         menuButton(s, p);
         return 1;
+    }
+
+    /** "Damage ratio 80%": a translated metric label and its value. */
+    private static Msg labelled(PlayerReview.MetricResult m) {
+        return Texts.LABELLED.of(Texts.metric(m.metric, m.label).of(),
+                PlayerReviewAnalyzer.format(m.value, m.unit));
     }
 
     // ---- history based ----
@@ -239,67 +248,70 @@ public final class PvpCommands {
     private static int last(CommandSourceStack s, PlayerProfile profile) {
         return history(s, () -> core().storage.lastFight(profile.uuid), f -> {
             if (f == null) {
-                fail(s, "Немає даних про бої");
+                fail(s, Texts.NO_DATA.of());
                 return;
             }
             FightRecord.Participant p = f.participant(profile.uuid);
-            header(s, "Останній бій " + p.name + " (" + f.type + ", " + num(f.durationSeconds) + " с)");
-            line(s, "Суперники", f.participants.stream().filter(o -> o != p).map(o -> o.name)
-                    .collect(Collectors.joining(", ")));
-            line(s, "Результат", switch (p.outcome) {
-                case WIN -> "перемога";
-                case LOSS -> !p.combatLogged ? "поразка"
-                        : p.disconnectReason == DisconnectReason.TIMEOUT ? "поразка (обрив зв'язку, не повернувся)"
-                        : "поразка (вихід під час бою)";
-                case DRAW -> "нічия";
-            } + (!f.valid ? " — бій не зараховано" : p.repeatOpponent ? " — повторний суперник, без Ело" : ""));
-            line(s, "Шкода", num(p.damageDealt) + " завдано / " + num(p.damageTaken) + " отримано");
-            line(s, "Удари", p.meleeHits + ", крити " + pct(p.critRate) + ", макс. комбо " + p.maxCombo
-                    + ", пробито щитів " + p.shieldsDisabled
-                    + (p.rangedShots > 0 ? ", точність стрільби " + pct(p.rangedAccuracy) : ""));
-            if (p.avgAttackCharge != null) line(s, "Заряд атаки", "у середньому " + pct(p.avgAttackCharge));
+            header(s, Texts.LAST_HEADER.of(p.name, f.type, num(f.durationSeconds)));
+            line(s, Texts.OPPONENTS.of(), lit(f.participants.stream().filter(o -> o != p).map(o -> o.name)
+                    .collect(Collectors.joining(", "))));
+            Msg result = switch (p.outcome) {
+                case WIN -> Texts.WIN.of();
+                case LOSS -> !p.combatLogged ? Texts.LOSS.of()
+                        : p.disconnectReason == DisconnectReason.TIMEOUT ? Texts.LOSS_TIMEOUT.of() : Texts.LOSS_QUIT.of();
+                case DRAW -> Texts.DRAW.of();
+            };
+            if (!f.valid) result = Texts.NOT_COUNTED.of(result);
+            else if (p.repeatOpponent) result = Texts.REPEAT_OPPONENT.of(result);
+            line(s, Texts.RESULT.of(), result);
+            line(s, Texts.DAMAGE.of(), Texts.DAMAGE_VALUE.of(num(p.damageDealt), num(p.damageTaken)));
+            line(s, Texts.HITS.of(), p.rangedShots > 0
+                    ? Texts.HITS_VALUE_RANGED.of(p.meleeHits, pct(p.critRate), p.maxCombo, p.shieldsDisabled,
+                    pct(p.rangedAccuracy))
+                    : Texts.HITS_VALUE.of(p.meleeHits, pct(p.critRate), p.maxCombo, p.shieldsDisabled));
+            if (p.avgAttackCharge != null) line(s, Texts.ATTACK_CHARGE.of(), Texts.ON_AVERAGE.of(pct(p.avgAttackCharge)));
             if (p.shieldBlocks > 0 || p.meleeHitsTaken > 0) {
-                line(s, "Захист", "блоків щитом " + p.shieldBlocks + " (парирувань " + p.shieldParries
-                        + "), джамп-ресетів " + p.jumpResets + " з " + p.meleeHitsTaken + " ударів");
+                line(s, Texts.DEFENSE.of(), Texts.DEFENSE_VALUE.of(p.shieldBlocks, p.shieldParries, p.jumpResets,
+                        p.meleeHitsTaken));
             }
-            if (!p.techniques.isEmpty()) line(s, "Техніки", counts(p.techniques));
-            String retotem = p.avgRetotemTicks == null ? ""
-                    : ", ретотем у середньому за " + num(p.avgRetotemTicks) + " тіків";
-            line(s, "Витрачено тотемів", p.totemsPopped + " (усі витрати: " + num(p.consumedValue) + ")" + retotem);
+            if (!p.techniques.isEmpty()) line(s, Texts.TECHNIQUES.of(), lit(counts(p.techniques)));
+            line(s, Texts.TOTEMS.of(), p.avgRetotemTicks == null
+                    ? Texts.TOTEMS_VALUE.of(p.totemsPopped, num(p.consumedValue))
+                    : Texts.TOTEMS_VALUE_RETOTEM.of(p.totemsPopped, num(p.consumedValue), num(p.avgRetotemTicks)));
             if (p.healsUsed + p.enemyHeals > 0) {
-                line(s, "Хіл", p.healsUsed + " (марно " + p.wastedHeals + ", вилікувано ворога " + p.enemyHeals + ")");
+                line(s, Texts.HEALS.of(), Texts.HEALS_VALUE.of(p.healsUsed, p.wastedHeals, p.enemyHeals));
             }
-            if (!p.consumables.isEmpty()) line(s, "Витратники", counts(p.consumables));
-            line(s, "Знос броні", String.valueOf(p.armorWear));
-            line(s, "Втрачений лут", num(p.lostLootValue));
-            line(s, "Ело / Skill", signed(p.eloAfter - p.eloBefore) + " / " + signed(p.skillAfter - p.skillBefore));
+            if (!p.consumables.isEmpty()) line(s, Texts.CONSUMABLES.of(), lit(counts(p.consumables)));
+            line(s, Texts.ARMOR_WEAR.of(), lit(String.valueOf(p.armorWear)));
+            line(s, Texts.LOST_LOOT.of(), lit(num(p.lostLootValue)));
+            line(s, Texts.ELO_SKILL.of(), lit(signed(p.eloAfter - p.eloBefore) + " / " + signed(p.skillAfter - p.skillBefore)));
         });
     }
 
     private static int losses(CommandContext<CommandSourceStack> c, String name, String periodText) {
         Period period = parsePeriod(periodText);
-        if (period == null) return fail(c.getSource(), "Період: 24h, 7d, 30d");
+        if (period == null) return fail(c.getSource(), Texts.PERIOD.of("24h, 7d, 30d"));
         return withPlayer(c, name, (s, profile) -> {
             long since = System.currentTimeMillis() - period.millis;
             return history(s, () -> core().storage.fightsSince(profile.uuid, since), fights -> {
                 LossReport r = LossReport.of(profile.uuid, fights, since);
-                header(s, "Втрати " + profile.name + " за " + period.label);
-                line(s, "Бої", r.fights + ", поразок " + r.defeats);
-                line(s, "Витратники", (r.consumables.isEmpty() ? "—" : counts(r.consumables)));
-                line(s, "Знос броні", String.valueOf(r.armorWear));
-                line(s, "Вартість витрат", num(r.consumedValue));
-                line(s, "Втрачений лут", (r.lostItems.isEmpty() ? "—" : counts(r.lostItems))
-                        + " = " + num(r.lostLootValue));
-                line(s, "Разом", num(r.totalValue));
+                header(s, Texts.LOSSES_HEADER.of(profile.name, period.label));
+                line(s, Texts.FIGHTS.of(), Texts.LOSSES_FIGHTS.of(r.fights, r.defeats));
+                line(s, Texts.CONSUMABLES.of(), lit(r.consumables.isEmpty() ? "—" : counts(r.consumables)));
+                line(s, Texts.ARMOR_WEAR.of(), lit(String.valueOf(r.armorWear)));
+                line(s, Texts.SPENT_VALUE.of(), lit(num(r.consumedValue)));
+                line(s, Texts.LOST_LOOT.of(), lit((r.lostItems.isEmpty() ? "—" : counts(r.lostItems))
+                        + " = " + num(r.lostLootValue)));
+                line(s, Texts.TOTAL.of(), lit(num(r.totalValue)));
             });
         });
     }
 
     private static int dossier(CommandContext<CommandSourceStack> c, String periodText) {
         Period period = parsePeriod(periodText);
-        if (period == null) return fail(c.getSource(), "Період: 7d, 30d");
-        return withPlayer(c, word(c, "player"), (s, profile) ->
-                history(s, () -> core().exportDossier(profile, period.days()), file -> line(s, "Досьє", file.toString())));
+        if (period == null) return fail(c.getSource(), Texts.PERIOD.of("7d, 30d"));
+        return withPlayer(c, word(c, "player"), (s, profile) -> history(s,
+                () -> core().exportDossier(profile, period.days()), file -> line(s, Texts.DOSSIER.of(), lit(file.toString()))));
     }
 
     private interface Reply<T> {
@@ -312,13 +324,13 @@ public final class PvpCommands {
         if (player != null && !s.hasPermission(OP_LEVEL)) {
             long now = System.currentTimeMillis();
             Long previous = lastHistoryQuery.get(player.getUUID());
-            if (previous != null && now - previous < HISTORY_COOLDOWN_MILLIS) return fail(s, "Занадто часто");
+            if (previous != null && now - previous < HISTORY_COOLDOWN_MILLIS) return fail(s, Texts.TOO_OFTEN.of());
             lastHistoryQuery.put(player.getUUID(), now);
         }
         query.get().whenCompleteAsync((value, error) -> {
             if (error != null) {
                 Constants.LOG.error("Reading PvP history failed", error);
-                fail(s, "Не вдалося прочитати історію боїв");
+                fail(s, Texts.HISTORY_FAILED.of());
             } else {
                 reply.accept(value);
             }
@@ -336,9 +348,9 @@ public final class PvpCommands {
     // ---- config ----
 
     private static int listConfig(CommandContext<CommandSourceStack> c) {
-        header(c.getSource(), "Конфіг");
+        header(c.getSource(), Texts.CONFIG_HEADER.of());
         for (String key : core().config.keys()) {
-            if (!key.startsWith("itemValues.")) line(c.getSource(), key, core().config.display(key));
+            if (!key.startsWith("itemValues.")) line(c.getSource(), lit(key), lit(core().config.display(key)));
         }
         return 1;
     }
@@ -346,8 +358,8 @@ public final class PvpCommands {
     private static int showConfig(CommandContext<CommandSourceStack> c) {
         String key = word(c, "key");
         String value = core().config.display(key);
-        if (value == null) return fail(c.getSource(), "Невідомий параметр: " + key);
-        line(c.getSource(), key, value);
+        if (value == null) return fail(c.getSource(), Texts.CONFIG_UNKNOWN.of(key));
+        line(c.getSource(), lit(key), lit(value));
         return 1;
     }
 
@@ -355,9 +367,9 @@ public final class PvpCommands {
         CommandSourceStack s = c.getSource();
         String key = word(c, "key");
         String error = core().setConfig(key, word(c, "value"));
-        if (error != null) return fail(s, "Помилка: " + error);
+        if (error != null) return fail(s, Texts.CONFIG_ERROR.of(error));
         Constants.LOG.info("{} changed config {} to {}", s.getTextName(), key, core().config.display(key));
-        line(s, key, core().config.display(key));
+        line(s, lit(key), lit(core().config.display(key)));
         if (key.endsWith("PermissionLevel")) {
             // Clients cache the command tree
             s.getServer().getPlayerList().getPlayers().forEach(p -> s.getServer().getCommands().sendCommands(p));
@@ -367,18 +379,30 @@ public final class PvpCommands {
 
     // ---- formatting ----
 
-    private static void header(CommandSourceStack s, String text) {
-        s.sendSuccess(() -> Component.literal("— " + text + " —").withStyle(ChatFormatting.GOLD), false);
+    private static void header(CommandSourceStack s, Msg text) {
+        s.sendSuccess(() -> Component.literal("— ").append(Chat.of(text)).append(" —").withStyle(ChatFormatting.GOLD),
+                false);
     }
 
-    private static void line(CommandSourceStack s, String label, String value) {
-        s.sendSuccess(() -> Component.literal(label + ": ").withStyle(ChatFormatting.GRAY)
-                .append(Component.literal(value).withStyle(ChatFormatting.WHITE)), false);
+    private static void line(CommandSourceStack s, Msg label, Msg value) {
+        s.sendSuccess(() -> Chat.of(label).append(": ").withStyle(ChatFormatting.GRAY)
+                .append(Chat.of(value).withStyle(ChatFormatting.WHITE)), false);
     }
 
-    private static int fail(CommandSourceStack s, String text) {
-        s.sendFailure(Component.literal(text));
+    private static int fail(CommandSourceStack s, Msg text) {
+        s.sendFailure(Chat.of(text));
         return 0;
+    }
+
+    private static Msg lit(String text) {
+        return Msg.literal(text);
+    }
+
+    /** Messages separated by commas, each translated on its own. */
+    private static Msg join(List<Msg> parts) {
+        Msg out = parts.get(0);
+        for (int i = 1; i < parts.size(); i++) out = Texts.JOINED.of(out, parts.get(i));
+        return out;
     }
 
     private static double avg(List<FightSample> samples, ToDoubleFunction<FightSample> f) {

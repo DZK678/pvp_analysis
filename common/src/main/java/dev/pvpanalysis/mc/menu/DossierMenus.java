@@ -4,6 +4,8 @@ import com.mojang.authlib.properties.PropertyMap;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.text.Texts;
+import dev.pvpanalysis.mc.Chat;
 import dev.pvpanalysis.mc.CombatHooks;
 import dev.pvpanalysis.network.DossierNetwork;
 import dev.pvpanalysis.network.OpenDossierPayload;
@@ -38,7 +40,7 @@ public final class DossierMenus {
         }
         Container display = DossierChestLayout.fill(view, head(viewer, view));
         viewer.openMenu(new SimpleMenuProvider((id, inventory, player) -> new PvpChestMenu(id, inventory, display),
-                Component.literal("Досьє PvP: " + view.name())));
+                Component.literal("PvP dossier: " + view.name())));
         return Shown.CHEST;
     }
 
@@ -51,7 +53,7 @@ public final class DossierMenus {
         if (previous != null && now - previous < REQUEST_COOLDOWN_MILLIS) return;
         PlayerProfile profile = core.storage.profile(player.getUUID());
         if (profile == null) {
-            player.sendSystemMessage(Component.literal("Немає даних про бої").withStyle(ChatFormatting.RED));
+            player.sendSystemMessage(Chat.of(Texts.NO_DATA.of()).withStyle(ChatFormatting.RED));
             return;
         }
         open(player, profile);

@@ -1,6 +1,8 @@
 package dev.pvpanalysis.client;
 
 import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.mc.Chat;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -185,9 +187,9 @@ public final class PvpDossierScreen extends Screen {
         int startY = y;
         x += 5;
         for (DossierView.Metric m : view.metrics()) {
-            Component label = Component.translatableWithFallback("metric.pvp_analysis." + m.key(), m.label());
-            String value = m.measured() ? m.value()
-                    : Component.translatable("screen.pvp_analysis.dossier.na").getString();
+            Component label = Chat.of(m.label());
+            Component value = m.measured() ? Chat.of(m.value())
+                    : Component.translatable("screen.pvp_analysis.dossier.na");
             g.drawString(font, label, x, y, m.measured() ? TEXT : MUTED, false);
             int valueColor = !m.measured() ? MUTED : m.score() == null ? TEXT
                     : m.score() >= view.targetScore() ? GREEN : RED;
@@ -213,21 +215,25 @@ public final class PvpDossierScreen extends Screen {
     private int renderInsights(GuiGraphics g, int x, int y, int width) {
         int startY = y;
         x += 5;
+        Component none = Component.literal("—");
         y = section(g, x, y, Component.translatable("screen.pvp_analysis.dossier.strengths"), GREEN);
-        if (view.strengths().isEmpty()) y = wrapped(g, x, y, width, "—", MUTED);
+        if (view.strengths().isEmpty()) y = wrapped(g, x, y, width, none, MUTED);
         for (DossierView.Insight i : view.strengths()) {
-            y = wrapped(g, x, y, width, "✔ " + i.label() + ": " + i.value() + " (+" + i.gap() + ")", TEXT);
+            y = wrapped(g, x, y, width, Component.translatable("screen.pvp_analysis.dossier.strength",
+                    Chat.of(i.label()), Chat.of(i.value()), Chat.of(i.gap())), TEXT);
         }
         y = section(g, x, y + 4, Component.translatable("screen.pvp_analysis.dossier.weaknesses",
                 view.targetTier()), RED);
-        if (view.weaknesses().isEmpty()) y = wrapped(g, x, y, width, "—", MUTED);
+        if (view.weaknesses().isEmpty()) y = wrapped(g, x, y, width, none, MUTED);
         for (DossierView.Insight i : view.weaknesses()) {
-            y = wrapped(g, x, y, width, "✘ " + i.label() + ": " + i.value() + " → " + i.target()
-                    + " (−" + i.gap() + ")", TEXT);
+            y = wrapped(g, x, y, width, Component.translatable("screen.pvp_analysis.dossier.weakness",
+                    Chat.of(i.label()), Chat.of(i.value()), Chat.of(i.target()), Chat.of(i.gap())), TEXT);
         }
         y = section(g, x, y + 4, Component.translatable("screen.pvp_analysis.dossier.recommendations"), AQUA);
-        if (view.recommendations().isEmpty()) y = wrapped(g, x, y, width, "—", MUTED);
-        for (String tip : view.recommendations()) y = wrapped(g, x, y, width, "» " + tip, MUTED) + 2;
+        if (view.recommendations().isEmpty()) y = wrapped(g, x, y, width, none, MUTED);
+        for (Msg tip : view.recommendations()) {
+            y = wrapped(g, x, y, width, Component.literal("» ").append(Chat.of(tip)), MUTED) + 2;
+        }
         return y - startY;
     }
 
@@ -236,8 +242,8 @@ public final class PvpDossierScreen extends Screen {
         return y + 11;
     }
 
-    private int wrapped(GuiGraphics g, int x, int y, int width, String text, int color) {
-        for (FormattedCharSequence line : font.split(Component.literal(text), width)) {
+    private int wrapped(GuiGraphics g, int x, int y, int width, Component text, int color) {
+        for (FormattedCharSequence line : font.split(text, width)) {
             g.drawString(font, line, x, y, color, false);
             y += 10;
         }

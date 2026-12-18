@@ -5,7 +5,9 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the serv
 ## Language
 
 - Branch names, commit messages, pull requests, code comments and technical documentation (including this file and `README.md`) are written strictly in English.
-- The only exceptions are `README.uk.md` and `uk_ua.json`, which stay Ukrainian. Player-facing chat and menu text produced by the server is Ukrainian, as before.
+- The only exceptions are `README.uk.md` and `uk_ua.json`, which stay Ukrainian.
+- Player-facing text is English by default. Chat goes out as `translatableWithFallback`: every message is a `Text` in `core/text/Texts` (key + English fallback), core code returns `Msg`, and `mc/Chat.of` turns it into a component. Vanilla clients see the fallback; clients with the mod see `en_us.json` / `uk_ua.json`. A new message means a `Texts` constant plus both lang entries; `TranslationCatalogTest` checks that the fallback equals `en_us` and that `uk_ua` has the same `%s` count. Keep `%s` / `%n$s` / `%%` only (the Minecraft format).
+- The chest menu is only shown to clients without the mod, so it uses plain English (`Msg.english()`). JSON (fight records, dossiers, webhook) is English too.
 
 ## Commands
 
@@ -22,9 +24,10 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the serv
   - `model/Hit` — one hit (attack charge, spear, distance, closing speed); every event from `mc/` goes into `CombatSessionManager`
   - `technique/TechniqueDetector` (per-player history outside sessions), `technique/SpearMatcher` (glob patterns `spearItemPatterns`)
   - `cost/CombatCostTracker`, `rating/` (`SkillCalculator`, `SoftEloCalculator`, `StyleCalculator`, `FightProcessor`, `PvpTier`)
-  - `review/PlayerReviewAnalyzer` → `PlayerReview` (tier, strengths, weaknesses, advice); `ReviewMetric` — review metrics; `DossierView` — everything both menus show, already formatted
+  - `text/` — `Texts` (every player-facing message), `Msg` (key, English fallback, arguments)
+  - `review/PlayerReviewAnalyzer` → `PlayerReview` (tier, strengths, weaknesses, advice as `Msg` plus English `recommendations` for JSON); `ReviewMetric` — review metrics; `DossierView` — everything both menus show, already formatted
   - `storage/StorageManager`, `export/` (`WebhookExporter`, `DossierBuilder`), `config/ConfigManager`
-- `mc/` — bridge to Minecraft: `CombatHooks` (all incoming events + per-tick polling: speed, elytra flight, ground, re-totem), `ItemConverter`, `PvpCommands`
+- `mc/` — bridge to Minecraft: `CombatHooks` (all incoming events + per-tick polling: speed, elytra flight, ground, re-totem), `ItemConverter`, `PvpCommands`, `Chat` (`Msg` → component)
   - `mc/menu/DossierMenus` — `/pvp menu` and the hotkey request: sends `OpenDossierPayload` when the client can receive it, otherwise opens `PvpChestMenu`; `DossierChestLayout` fills the 54 slots
 - `network/` — `OpenDossierPayload` (S2C), `RequestDossierPayload` (C2S), `DossierNetwork` (send hooks the loader sets). Both payloads are optional: vanilla clients join without them
 - `client/` — **client only**: `PvpDossierScreen`, `DossierClient` (hotkey, payload handler). Referenced only from the loaders' client entrypoints and from the body of the NeoForge client payload handler; `ClientIsolationTest` fails if other code imports it or `net.minecraft.client`
@@ -49,5 +52,5 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the serv
 - `Wind Burst Chain` depends on `onGrounded`, sent by per-tick polling: unit tests have to call landing explicitly. In game tests `smash()` clears `onGround` and the server sees the ground only 1–2 ticks later — space out hits that must not form a chain.
 - The tier is not stored: `PvpTier.of(profile, config)` every time from Skill and `tierThresholds`. A tier's review benchmark is threshold / 1000 on the 0–1 score scale of every `ReviewMetric`; an unmeasured metric (`null` in every fight of the window) is left out of the review. A new review metric means a new `Double` field in `FightSample` + a `ReviewMetric` constant + advice in `PlayerReviewAnalyzer.advice`.
 - A shield block before the first damage is kept as an "opener" in `CombatSessionManager` and counted when the fight starts (up to 40 ticks).
-- Menus: the payload is only sent when `DossierNetwork.canSend(player)` is true; otherwise the chest menu opens. `PvpChestMenu` ignores every click (take, move, shift, number keys, `F`, drop, drag, double click) except the close button; the server resends the real slots after an ignored click. Payload strings and lists are length-capped in both directions; a new `DossierView` field must be added to the codec and to `OpenDossierPayloadTest`.
+- Menus: the payload is only sent when `DossierNetwork.canSend(player)` is true; otherwise the chest menu opens. `PvpChestMenu` ignores every click (take, move, shift, number keys, `F`, drop, drag, double click) except the close button; the server resends the real slots after an ignored click. Payload strings and lists are length-capped in both directions; a new `DossierView` field must be added to the codec and to `OpenDossierPayloadTest`. Texts travel as `Msg` (key, fallback, up to 8 arguments, 4 levels deep).
 - Never register a non-optional payload or a registry entry: vanilla clients would be refused.

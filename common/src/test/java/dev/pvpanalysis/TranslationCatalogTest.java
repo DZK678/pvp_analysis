@@ -1,0 +1,81 @@
+package dev.pvpanalysis;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Text;
+import dev.pvpanalysis.core.text.Texts;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The English fallbacks in {@link Texts} match en_us.json, and uk_ua.json translates every key. */
+class TranslationCatalogTest {
+    private static final Path LANG = Path.of("src/main/resources/assets/pvp_analysis/lang");
+    private static final Pattern ARG = Pattern.compile("%(\\d+\\$)?s");
+
+    private static JsonObject lang(String name) throws IOException {
+        return JsonParser.parseString(Files.readString(LANG.resolve(name + ".json"))).getAsJsonObject();
+    }
+
+    private static List<Text> catalog() throws IllegalAccessException {
+        List<Text> out = new ArrayList<>();
+        for (Field f : Texts.class.getFields()) {
+            if (Modifier.isStatic(f.getModifiers()) && f.getType() == Text.class) out.add((Text) f.get(null));
+        }
+        return out;
+    }
+
+    private static int args(String format) {
+        Matcher m = ARG.matcher(format);
+        int n = 0;
+        while (m.find()) n++;
+        return n;
+    }
+
+    @Test
+    void englishFallbacksMatchTheLanguageFile() throws Exception {
+        JsonObject en = lang("en_us");
+        List<Text> texts = catalog();
+        assertTrue(texts.size() > 50, "catalog found");
+        for (Text t : texts) {
+            assertTrue(en.has(t.key()), "en_us is missing " + t.key());
+            assertEquals(t.english(), en.get(t.key()).getAsString(), t.key());
+        }
+    }
+
+    @Test
+    void ukrainianCoversEveryKeyWithTheSameArguments() throws Exception {
+        JsonObject en = lang("en_us");
+        JsonObject uk = lang("uk_ua");
+        assertEquals(en.keySet(), uk.keySet());
+        for (String key : en.keySet()) {
+            String english = en.get(key).getAsString();
+            String ukrainian = uk.get(key).getAsString();
+            assertEquals(args(english), args(ukrainian), key);
+            assertFalse(english.matches(".*[\\u0400-\\u04FF].*"), "English text in Cyrillic: " + key);
+        }
+    }
+
+    @Test
+    void messagesFormatTheirFallback() {
+        Msg msg = Texts.ADVICE_MECHANICS.of(Msg.literal("40%"), Msg.literal("70%"),
+                Texts.ADVICE_MECHANICS_CRITS.of("20%"));
+        assertEquals("Mechanics 40%, need 70%. Land more crits: hit on the way down from a jump. "
+                + "Your crit rate is 20%.", msg.english());
+        assertEquals("100%", Msg.literal("100%").english(), "literals are not formatted");
+        assertEquals("3 ticks", Texts.TICKS.of(3).english());
+    }
+}

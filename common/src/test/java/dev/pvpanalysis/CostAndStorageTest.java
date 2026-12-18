@@ -47,7 +47,7 @@ class CostAndStorageTest {
 
     private PvpAnalysis open() throws Exception {
         return new PvpAnalysis(dir.resolve("config.json"), dir.resolve("data"), () -> millis,
-                id -> new PlayerSnapshot(id.equals(A) ? "Alice" : "Bob", List.of()), id -> List.of(), (id, text) -> messages.add(text));
+                id -> new PlayerSnapshot(id.equals(A) ? "Alice" : "Bob", List.of()), id -> List.of(), (id, text) -> messages.add(text.english()));
     }
 
     private void fight(PvpAnalysis core, List<ItemInfo> loot) {

@@ -1,6 +1,7 @@
 package dev.pvpanalysis.mc.menu;
 
 import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.text.Msg;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -21,7 +22,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Fills the 54 slots of {@link PvpChestMenu}. Rows: 0 tier, head and style; 1 progress to the next tier; 2-4 metrics
+ * Fills the 54 slots of {@link PvpChestMenu}. Only clients without the mod see this menu, and they have no mod
+ * translations, so its text is plain English.
+ *
+ * <p>Rows: 0 tier, head and style; 1 progress to the next tier; 2-4 metrics
  * on the left and the review on the right; 5 the close button. Everything else is decorative glass.
  */
 public final class DossierChestLayout {
@@ -62,29 +66,29 @@ public final class DossierChestLayout {
         ItemStack skull = new ItemStack(Items.PLAYER_HEAD);
         skull.set(DataComponents.PROFILE, head);
         c.setItem(HEAD, named(skull, text(v.name(), ChatFormatting.GOLD), List.of(
-                line("Тір: ", tierText(v)),
+                line("Tier: ", tierText(v)),
                 line("Skill Score: ", num(v.skill()) + " / 1000"),
-                line("Ело: ", num(v.elo()) + " (пік " + num(v.peakElo()) + ")"),
-                line("Бої: ", v.validFights() + " валідних, " + v.wins() + "W / " + v.losses() + "L / "
+                line("Elo: ", num(v.elo()) + " (peak " + num(v.peakElo()) + ")"),
+                line("Fights: ", v.validFights() + " valid, " + v.wins() + "W / " + v.losses() + "L / "
                         + v.draws() + "D"))));
-        c.setItem(STYLE, named(new ItemStack(Items.NAME_TAG), text("Стиль бою", ChatFormatting.AQUA),
-                v.styleTags().isEmpty() ? List.of(gray("Ще немає даних"))
+        c.setItem(STYLE, named(new ItemStack(Items.NAME_TAG), text("Combat style", ChatFormatting.AQUA),
+                v.styleTags().isEmpty() ? List.of(gray("No data yet"))
                         : v.styleTags().stream().<Component>map(t -> text("• " + t, ChatFormatting.WHITE)).toList()));
         progress(c, v);
         for (DossierView.Metric m : v.metrics()) {
             Integer slot = METRIC_SLOTS.get(m.key());
             if (slot != null) c.setItem(slot, metric(m, v));
         }
-        c.setItem(STRENGTHS, insights(Items.EMERALD, "Сильні сторони", ChatFormatting.GREEN, v.strengths(), v, true));
-        c.setItem(WEAKNESSES, insights(Items.REDSTONE, "Слабкі сторони", ChatFormatting.RED, v.weaknesses(), v, false));
+        c.setItem(STRENGTHS, insights(Items.EMERALD, "Strengths", ChatFormatting.GREEN, v.strengths(), v, true));
+        c.setItem(WEAKNESSES, insights(Items.REDSTONE, "Weaknesses", ChatFormatting.RED, v.weaknesses(), v, false));
         List<Component> tips = new ArrayList<>();
-        for (String tip : v.recommendations()) {
-            List<String> lines = wrap(tip);
+        for (Msg tip : v.recommendations()) {
+            List<String> lines = wrap(tip.english());
             for (int i = 0; i < lines.size(); i++) tips.add(text((i == 0 ? "» " : "  ") + lines.get(i), ChatFormatting.GRAY));
         }
-        if (tips.isEmpty()) tips.add(gray("Порад поки немає"));
-        c.setItem(RECOMMENDATIONS, named(new ItemStack(Items.BOOK), text("Рекомендації", ChatFormatting.AQUA), tips));
-        c.setItem(CLOSE, named(new ItemStack(Items.BARRIER), text("Закрити", ChatFormatting.RED), List.of()));
+        if (tips.isEmpty()) tips.add(gray("No tips yet"));
+        c.setItem(RECOMMENDATIONS, named(new ItemStack(Items.BOOK), text("Recommendations", ChatFormatting.AQUA), tips));
+        c.setItem(CLOSE, named(new ItemStack(Items.BARRIER), text("Close", ChatFormatting.RED), List.of()));
         return c;
     }
 
@@ -92,23 +96,23 @@ public final class DossierChestLayout {
         List<Component> lore = new ArrayList<>();
         lore.add(line("Skill Score: ", num(v.skill())));
         if (v.provisionalTier() != null) {
-            lore.add(line("Орієнтовно: ", v.provisionalTier() + ", ще " + v.fightsToRank() + " валідних боїв"));
+            lore.add(line("About: ", v.provisionalTier() + ", " + v.fightsToRank() + " more valid fights"));
         }
         if (v.nextTier() == null) {
-            lore.add(text("Максимальний тір", ChatFormatting.GOLD));
+            lore.add(text("Top tier", ChatFormatting.GOLD));
         } else {
-            lore.add(line("Наступний: ", v.nextTier() + ", ще " + num(v.pointsToNextTier()) + " Skill"));
+            lore.add(line("Next: ", v.nextTier() + ", " + num(v.pointsToNextTier()) + " Skill to go"));
             lore.add(text(bar(v.tierProgress()) + " " + pct(v.tierProgress()), ChatFormatting.GREEN));
         }
-        return named(new ItemStack(Items.NETHER_STAR), text("Тір " + tierText(v), ChatFormatting.GOLD), lore);
+        return named(new ItemStack(Items.NETHER_STAR), text("Tier " + tierText(v), ChatFormatting.GOLD), lore);
     }
 
     private static void progress(SimpleContainer c, DossierView v) {
         int filled = (int) Math.floor(v.tierProgress() * PROGRESS_SLOTS + 1e-9);
-        Component name = text(v.nextTier() == null ? "Максимальний тір"
-                : "Прогрес до " + v.nextTier() + ": " + pct(v.tierProgress()), ChatFormatting.GREEN);
+        Component name = text(v.nextTier() == null ? "Top tier"
+                : "Progress to " + v.nextTier() + ": " + pct(v.tierProgress()), ChatFormatting.GREEN);
         List<Component> lore = v.nextTier() == null ? List.of()
-                : List.of(gray("Ще " + num(v.pointsToNextTier()) + " Skill Score"));
+                : List.of(gray(num(v.pointsToNextTier()) + " Skill Score to go"));
         for (int i = 0; i < PROGRESS_SLOTS; i++) {
             Item item = i < filled ? Items.LIME_STAINED_GLASS_PANE : Items.LIGHT_GRAY_STAINED_GLASS_PANE;
             c.setItem(PROGRESS_FROM + i, named(new ItemStack(item), name, lore));
@@ -121,33 +125,33 @@ public final class DossierChestLayout {
         ChatFormatting color;
         if (!m.measured()) {
             color = ChatFormatting.GRAY;
-            lore.add(gray("N/A — ще не виміряно"));
+            lore.add(gray("N/A, not measured yet"));
         } else {
             color = m.score() == null ? ChatFormatting.YELLOW
                     : m.score() >= v.targetScore() ? ChatFormatting.GREEN : ChatFormatting.RED;
-            lore.add(line("Значення: ", m.value()));
+            lore.add(line("Value: ", m.value().english()));
             if (m.score() != null) {
-                lore.add(line("Оцінка: ", Math.round(m.score() * 100) + " / 100 (ціль для " + v.targetTier() + ": "
+                lore.add(line("Score: ", Math.round(m.score() * 100) + " / 100 (" + v.targetTier() + " needs "
                         + Math.round(v.targetScore() * 100) + ")"));
             }
             if (m.detail() != null) for (String l : wrap(m.detail())) lore.add(gray(l));
         }
         if (m.key().equals("defense")) {
             v.metrics().stream().filter(o -> o.key().equals("shield_parries") && o.measured()).findFirst()
-                    .ifPresent(p -> lore.add(line("Парирувань щитом: ", p.value())));
+                    .ifPresent(p -> lore.add(line("Shield parries: ", p.value().english())));
         }
-        return named(stack, text(m.label(), color), lore);
+        return named(stack, text(m.label().english(), color), lore);
     }
 
     private static ItemStack insights(Item item, String title, ChatFormatting color, List<DossierView.Insight> list,
                                       DossierView v, boolean strengths) {
         List<Component> lore = new ArrayList<>();
         for (DossierView.Insight i : list) {
-            lore.add(text("• " + i.label() + ": " + i.value(), color));
-            lore.add(gray(strengths ? "  запас " + i.gap() + " над рівнем " + v.targetTier()
-                    : "  треба " + i.target() + " для " + v.targetTier() + " (бракує " + i.gap() + ")"));
+            lore.add(text("• " + i.label().english() + ": " + i.value().english(), color));
+            lore.add(gray(strengths ? "  " + i.gap().english() + " above " + v.targetTier()
+                    : "  " + v.targetTier() + " needs " + i.target().english() + " (" + i.gap().english() + " short)"));
         }
-        if (lore.isEmpty()) lore.add(gray(strengths ? "Поки немає" : "Немає — усе на рівні " + v.targetTier()));
+        if (lore.isEmpty()) lore.add(gray(strengths ? "None yet" : "None, all at " + v.targetTier() + " level"));
         return named(new ItemStack(item), text(title, color), lore);
     }
 
@@ -166,7 +170,7 @@ public final class DossierChestLayout {
     }
 
     private static String tierText(DossierView v) {
-        return v.provisionalTier() == null ? v.tier() : v.tier() + " (орієнтовно " + v.provisionalTier() + ")";
+        return v.provisionalTier() == null ? v.tier() : v.tier() + " (about " + v.provisionalTier() + ")";
     }
 
     /** Names and lore are italic by default; dossier text is not. */
