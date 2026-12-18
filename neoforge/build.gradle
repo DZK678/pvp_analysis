@@ -31,6 +31,12 @@ neoForge {
         }
     }
     runs {
+        // Manual check of the optional client screen: ./gradlew :neoforge:runClient
+        client {
+            client()
+            loadedMods = [mods.pvp_analysis]
+            gameDirectory = project.file('run-client')
+        }
         server {
             server()
             loadedMods = [mods.pvp_analysis]

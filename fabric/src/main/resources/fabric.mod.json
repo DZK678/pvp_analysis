@@ -5,9 +5,11 @@
   "name": "${mod_name}",
   "description": "${mod_description}",
   "license": "MIT",
-  "environment": "server",
+  "environment": "*",
   "entrypoints": {
-    "server": ["dev.pvpanalysis.fabric.PvpAnalysisFabric"]
+    "main": ["dev.pvpanalysis.fabric.PvpAnalysisFabric"],
+    "server": ["dev.pvpanalysis.fabric.PvpAnalysisFabricServer"],
+    "client": ["dev.pvpanalysis.fabric.PvpAnalysisFabricClient"]
   },
   "mixins": ["pvp_analysis.mixins.json"],
   "depends": {

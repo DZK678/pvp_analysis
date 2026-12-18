@@ -34,4 +34,9 @@ public final class NeoForgePvpTests {
     public static void disconnects(GameTestHelper h) {
         PvpScenarios.disconnects(h);
     }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void menu(GameTestHelper h) {
+        PvpScenarios.menu(h);
+    }
 }

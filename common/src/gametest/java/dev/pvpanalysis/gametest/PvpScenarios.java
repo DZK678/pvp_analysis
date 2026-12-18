@@ -7,6 +7,9 @@ import dev.pvpanalysis.core.model.DisconnectStatus;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.mc.CombatHooks;
+import dev.pvpanalysis.mc.menu.DossierChestLayout;
+import dev.pvpanalysis.mc.menu.PvpChestMenu;
+import dev.pvpanalysis.network.DossierNetwork;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.timeout.ReadTimeoutException;
 import net.minecraft.commands.CommandSource;
@@ -24,6 +27,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.ThrownEnderpearl;
 import net.minecraft.world.entity.vehicle.MinecartTNT;
@@ -458,11 +463,11 @@ public final class PvpScenarios {
     private static void commands(GameTestHelper h, ServerPlayer a) {
         String name = a.getScoreboardName();
         h.assertTrue(run(h, "pvp stats " + name, 4).stream().anyMatch(l -> l.startsWith("Skill Score")), "stats");
-        h.assertTrue(run(h, "pvp stats " + name, 4).stream().anyMatch(l -> l.startsWith("Тір: ")), "stats tier");
+        h.assertTrue(run(h, "pvp stats " + name, 4).stream().anyMatch(l -> l.startsWith("Tier: ")), "stats tier");
         List<String> review = run(h, "pvp review " + name, 4);
-        h.assertTrue(review.stream().anyMatch(l -> l.startsWith("Тір: ")), "review tier: " + review);
+        h.assertTrue(review.stream().anyMatch(l -> l.startsWith("Tier: ")), "review tier: " + review);
         h.assertTrue(review.stream().anyMatch(l -> l.startsWith("» ")), "review advice: " + review);
-        h.assertTrue(run(h, "pvp review " + name, 0).stream().noneMatch(l -> l.startsWith("Тір: ")),
+        h.assertTrue(run(h, "pvp review " + name, 0).stream().noneMatch(l -> l.startsWith("Tier: ")),
                 "others' review needs permission");
         h.assertTrue(!run(h, "pvp top", 4).isEmpty(), "top");
         h.assertTrue(!run(h, "pvp top elo", 4).isEmpty(), "top elo");
@@ -476,6 +481,37 @@ public final class PvpScenarios {
         run(h, "pvp last " + name, 4);
         run(h, "pvp losses " + name + " 30d", 4);
         run(h, "pvp dossier " + name + " 7d", 4);
+    }
+
+    private static List<String> runAs(GameTestHelper h, ServerPlayer player, String command, int permission) {
+        List<String> output = new ArrayList<>();
+        CommandSourceStack source = player.createCommandSourceStack().withSource(sink(output)).withPermission(permission);
+        h.getLevel().getServer().getCommands().performPrefixedCommand(source, command);
+        return output;
+    }
+
+    private static CommandSource sink(List<String> output) {
+        return new CommandSource() {
+            @Override
+            public void sendSystemMessage(Component message) {
+                output.add(message.getString());
+            }
+
+            @Override
+            public boolean acceptsSuccess() {
+                return true;
+            }
+
+            @Override
+            public boolean acceptsFailure() {
+                return true;
+            }
+
+            @Override
+            public boolean shouldInformAdmins() {
+                return false;
+            }
+        };
     }
 
     private static List<String> run(GameTestHelper h, String command, int permission) {
@@ -505,6 +541,50 @@ public final class PvpScenarios {
                 .withSource(sink).withPermission(permission);
         h.getLevel().getServer().getCommands().performPrefixedCommand(source, command);
         return output;
+    }
+
+    /** A vanilla client (no mod channel) gets the read-only chest menu; nothing can be taken out of it. */
+    public static void menu(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 3));
+        h.runAtTickTime(5, () -> {
+            h.assertFalse(DossierNetwork.canSend(a), "a fake client has no mod channel");
+            h.assertTrue(runAs(h, a, "pvp menu", 0).contains("No fights recorded yet"), "no profile yet");
+            CombatHooks.core().storage.getOrCreate(a.getUUID(), a.getScoreboardName(), 1000);
+            CombatHooks.core().storage.getOrCreate(b.getUUID(), b.getScoreboardName(), 1000);
+            h.assertTrue(runAs(h, a, "pvp stats", 0).contains("[Open menu]"), "stats has a menu button");
+            h.assertTrue(run(h, "pvp stats " + a.getScoreboardName(), 4).stream()
+                    .noneMatch(l -> l.contains("Open menu")), "no button for the console");
+            runAs(h, a, "pvp menu " + b.getScoreboardName(), 0);
+            h.assertFalse(a.containerMenu instanceof PvpChestMenu, "others' menu needs permission");
+            equal(h, "console reply", List.of("Only players can open the menu"),
+                    run(h, "pvp menu " + a.getScoreboardName(), 4));
+
+            runAs(h, a, "pvp menu", 0);
+            h.assertTrue(a.containerMenu instanceof PvpChestMenu, "chest menu opened: " + a.containerMenu);
+            PvpChestMenu menu = (PvpChestMenu) a.containerMenu;
+            ItemStack head = menu.getSlot(DossierChestLayout.HEAD).getItem();
+            h.assertTrue(head.is(Items.PLAYER_HEAD), "head");
+            equal(h, "head name", a.getScoreboardName(), head.getHoverName().getString());
+            ItemStack before = menu.getSlot(19).getItem().copy();
+            int hotbar = PvpChestMenu.SIZE + 27;
+            for (ClickType type : ClickType.values()) {
+                for (int slot : new int[]{19, hotbar}) {
+                    for (int button : new int[]{0, 1, 40}) menu.clicked(slot, button, type, a);
+                }
+            }
+            h.assertTrue(ItemStack.matches(before, menu.getSlot(19).getItem()), "dossier item stays");
+            h.assertTrue(menu.getCarried().isEmpty(), "cursor stays empty");
+            equal(h, "own items stay", 3, a.getInventory().getItem(0).getCount());
+            h.assertTrue(h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(a.blockPosition()).inflate(5))
+                    .isEmpty(), "nothing was dropped");
+            menu.clicked(DossierChestLayout.CLOSE, 0, ClickType.PICKUP, a);
+        });
+        h.runAtTickTime(12, () -> {
+            h.assertTrue(a.containerMenu == a.inventoryMenu, "close button closes the menu");
+            h.succeed();
+        });
     }
 
     private static ServerPlayer join(GameTestHelper h, double x, double z) {

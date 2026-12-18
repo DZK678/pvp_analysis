@@ -3,6 +3,8 @@ package dev.pvpanalysis.core.review;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.rating.SkillCalculator;
+import dev.pvpanalysis.core.text.Text;
+import dev.pvpanalysis.core.text.Texts;
 
 import java.util.List;
 import java.util.function.Function;
@@ -12,8 +14,8 @@ import java.util.function.Function;
  * its own unit for display. A metric no fight in the window measured is null and is skipped.
  */
 enum ReviewMetric {
-    DAMAGE_RATIO("damage_ratio", "Розмін шкоди", "ratio", f -> f.damageRatio),
-    ATTACK_CHARGE("attack_charge", "Заряд атаки", "ratio", null) {
+    DAMAGE_RATIO("damage_ratio", Texts.METRIC_DAMAGE_RATIO, "ratio", f -> f.damageRatio),
+    ATTACK_CHARGE("attack_charge", Texts.METRIC_ATTACK_CHARGE, "ratio", null) {
         @Override
         Double value(List<FightSample> window) {
             return FightProcessor.weightedMean(window, f -> f.avgAttackCharge, f -> f.chargedHits);
@@ -29,9 +31,9 @@ enum ReviewMetric {
             return 0.5 + 0.4 * score;
         }
     },
-    MECHANICS("mechanics", "Механіка й техніки", "ratio", f -> f.mechanics),
-    DEFENSE("defense", "Захист (парирування, джамп-ресети)", "ratio", f -> f.defense),
-    RETOTEM("retotem", "Швидкість ретотему", "ticks", null) {
+    MECHANICS("mechanics", Texts.METRIC_MECHANICS, "ratio", f -> f.mechanics),
+    DEFENSE("defense", Texts.METRIC_DEFENSE, "ratio", f -> f.defense),
+    RETOTEM("retotem", Texts.METRIC_RETOTEM, "ticks", null) {
         @Override
         Double value(List<FightSample> window) {
             return FightProcessor.weightedMean(window, f -> f.avgRetotemTicks, f -> f.retotems);
@@ -48,15 +50,15 @@ enum ReviewMetric {
                     - (SkillCalculator.RETOTEM_SLOW_TICKS - SkillCalculator.RETOTEM_FAST_TICKS) * score;
         }
     },
-    HEAL_EFFICIENCY("heal_efficiency", "Ефективність хілу", "ratio", f -> f.healEfficiency),
-    CONSISTENCY("consistency", "Стабільність (перемоги й виживання)", "ratio", f -> f.consistency);
+    HEAL_EFFICIENCY("heal_efficiency", Texts.METRIC_HEAL_EFFICIENCY, "ratio", f -> f.healEfficiency),
+    CONSISTENCY("consistency", Texts.METRIC_CONSISTENCY, "ratio", f -> f.consistency);
 
     final String key;
-    final String label;
+    final Text label;
     final String unit;
     private final Function<FightSample, Double> perFight;
 
-    ReviewMetric(String key, String label, String unit, Function<FightSample, Double> perFight) {
+    ReviewMetric(String key, Text label, String unit, Function<FightSample, Double> perFight) {
         this.key = key;
         this.label = label;
         this.unit = unit;

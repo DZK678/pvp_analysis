@@ -30,4 +30,9 @@ public final class FabricPvpTests implements FabricGameTest {
     public void disconnects(GameTestHelper h) {
         PvpScenarios.disconnects(h);
     }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void menu(GameTestHelper h) {
+        PvpScenarios.menu(h);
+    }
 }

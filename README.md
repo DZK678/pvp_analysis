@@ -2,7 +2,7 @@
 
 # PvP Analysis
 
-**Server-side PvP analytics for Minecraft 1.21.1 (Fabric and NeoForge).** The mod quietly watches player fights, rates skill, recognises techniques, tracks what each fight cost, and exports everything as JSON. Players don't need to install anything.
+**PvP analytics for Minecraft 1.21.1 servers (Fabric and NeoForge).** Tracks every fight on your server: rates skill, spots techniques, counts what each fight cost and exports it all as JSON. Players don't need the mod. If they install it, they get a dossier screen.
 
 ## Features
 
@@ -17,8 +17,10 @@
 - **Fair combat-log handling:** tells quitting apart from lost connections, kicks and server restarts.
 - **Anti-farm rules:** AFK kills don't count, and repeat fights against the same opponent don't change Elo.
 - **1v1 and group fights:** Elo for a kill is split by damage share.
+- **Dossier menu:** `/pvp menu` puts tier, progress, metrics and the review in one window: a chest menu on vanilla clients, a custom screen with the mod. See [Dossier menu](#dossier-menu).
 - **Silent by default:** players get no messages unless they run a command.
-- **Made for bots:** JSON files, an optional webhook, and 7- or 30-day player dossiers.
+- **English and Ukrainian:** chat is English by default; players with the mod see their game language.
+- **Bot-friendly:** JSON files, an optional webhook, and 7- or 30-day player dossiers.
 
 ## Installation
 
@@ -27,7 +29,11 @@ Requires a dedicated server with Java 21. Put the jar for your loader in `mods/`
 - **Fabric:** `pvp_analysis-fabric-1.21.1-1.0.0.jar` and [Fabric API](https://modrinth.com/mod/fabric-api)
 - **NeoForge 21.1.x:** `pvp_analysis-neoforge-1.21.1-1.0.0.jar`
 
-> Command output is currently in Ukrainian only.
+**Clients (optional):** put the same jar in a client's `mods/` (plus Fabric API on Fabric) for the dossier screen, the hotkey and translated chat. Vanilla clients join as usual, use every command and get a chest menu from `/pvp menu`. The client part does nothing in singleplayer, and a modded client can still join servers without the mod.
+
+### Language
+
+All server text is sent as translation keys with an English fallback. Vanilla clients see English. Clients with the mod see their game language; English and Ukrainian are included. Fight records, dossiers and the webhook are always in English.
 
 ## Commands
 
@@ -35,6 +41,7 @@ Requires a dedicated server with Java 21. Put the jar for your loader in `mods/`
 |---|---|---|
 | `/pvp stats [player]` | Own: everyone, others: OP | Skill Score, tier, Elo, style and average metrics |
 | `/pvp review [player]` | Own: everyone, others: OP | Tier, progress to the next tier, strengths, weaknesses and tips |
+| `/pvp menu [player]` | Own: everyone, others: OP | Opens the dossier menu: custom screen with the mod, chest menu without. See [Dossier menu](#dossier-menu) |
 | `/pvp top [skill\|elo]` | Everyone | Leaderboard with tiers (requires 5 valid fights) |
 | `/pvp last [player]` | Own: everyone, others: OP | Breakdown of the last fight |
 | `/pvp losses [player] [24h\|7d\|30d]` | Own: everyone, others: OP | Resources spent and loot lost |
@@ -107,6 +114,17 @@ Change them with `/pvp config tierThresholds.HT3 720`. They must increase from `
 | `consistency` | Win part (60%) plus survival part (40%) | Same as value |
 
 Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness.
+
+## Dossier menu
+
+`/pvp menu [player]` shows the same data as `/pvp stats` and `/pvp review` in one window. Players can also click **[Open menu]** under the output of those two commands. What opens depends on the client:
+
+- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the tier ladder `LT6 → … → HT1` with your tier highlighted and a bar showing progress to the next one. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. The right column has strengths, weaknesses with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it.
+- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (weaknesses), book (tips). A green name means the metric is at the target tier, red means below, grey means no data. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
+
+**Open PvP dossier** opens your own dossier with a key. It's unbound by default; set it in *Options → Controls → Key Binds → PvP Analysis*. It needs the same permission as `/pvp menu` and works once a second at most.
+
+Under the hood the server sends the data in the `pvp_analysis:open_dossier` packet and the hotkey uses `pvp_analysis:request_dossier`. Both are optional (registered as optional on NeoForge, sent only to clients that support them on Fabric), so vanilla clients never get kicked over them.
 
 ## Techniques and metrics
 
@@ -247,9 +265,9 @@ The mod sends valid fights and exported dossiers as JSON `POST` requests. If a t
   "next_tier": "LT3",
   "target_tier": "LT3",
   "points_to_next_tier": 30.0,
-  "strengths": [{"metric": "heal_efficiency", "label": "Ефективність хілу", "unit": "ratio", "value": 1.0, "target": 0.63, "gap": 0.37}],
-  "weaknesses": [{"metric": "retotem", "label": "Швидкість ретотему", "unit": "ticks", "value": 30.0, "target": 17.32, "gap": 12.68}],
-  "recommendations": ["Ретотем 30.0 тіків → треба 17.3 тіків: ..."]
+  "strengths": [{"metric": "heal_efficiency", "label": "Heal efficiency", "unit": "ratio", "value": 1.0, "target": 0.63, "gap": 0.37}],
+  "weaknesses": [{"metric": "retotem", "label": "Re-totem speed", "unit": "ticks", "value": 30.0, "target": 17.32, "gap": 12.68}],
+  "recommendations": ["Re-totem 30.0 ticks, need 17.3 ticks. Keep a totem in your hotbar and swap it to your offhand (F) right after a pop."]
 }
 ```
 
@@ -261,7 +279,7 @@ The mod sends valid fights and exported dossiers as JSON `POST` requests. If a t
 ./gradlew build
 ```
 
-The jars are written to `fabric/build/libs/` and `neoforge/build/libs/`.
+The jars are written to `fabric/build/libs/` and `neoforge/build/libs/`. `./gradlew :fabric:runGameTest` and `:neoforge:runGameTest` run real fights on a dedicated server; `:fabric:runClient` and `:neoforge:runClient` start a client for checking the dossier screen.
 
 ## License
 

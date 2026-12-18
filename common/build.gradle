@@ -5,6 +5,8 @@ plugins {
 // Vanilla Minecraft (Mojang mappings) only: no loader API is visible here.
 neoForge {
     neoFormVersion = neoform_version
+    // Payload and chest menu tests use vanilla classes (byte buffers, items)
+    addModdingDependenciesTo sourceSets.test
 }
 
 dependencies {
