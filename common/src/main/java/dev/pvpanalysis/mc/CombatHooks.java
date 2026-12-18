@@ -125,6 +125,9 @@ public final class CombatHooks {
     }
 
     public static void serverTick(MinecraftServer s) {
+        // Both are only valid inside a vanilla call. If another mod threw out of it, the RETURN hook never ran
+        interacting = null;
+        swinging = null;
         guard(() -> {
             for (ServerPlayer p : s.getPlayerList().getPlayers()) {
                 trackMovement(p);

@@ -187,7 +187,7 @@ public final class DossierChestLayout {
     }
 
     static String bar(double progress) {
-        int filled = (int) Math.round(progress * 10);
+        int filled = (int) Math.round(Math.clamp(progress, 0.0, 1.0) * 10);
         return "■".repeat(filled) + "□".repeat(10 - filled);
     }
 

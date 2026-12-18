@@ -28,11 +28,9 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
@@ -48,7 +46,7 @@ public final class PvpCommands {
     private static final int OP_LEVEL = 2;
     private static final long HISTORY_COOLDOWN_MILLIS = 1000;
     private static final Pattern PERIOD = Pattern.compile("(\\d{1,3})([hd])");
-    private static final Map<UUID, Long> lastHistoryQuery = new HashMap<>();
+    private static final Cooldown<ServerPlayer> HISTORY_QUERIES = new Cooldown<>(HISTORY_COOLDOWN_MILLIS);
 
     private record Period(String label, long millis) {
         int days() {
@@ -321,11 +319,9 @@ public final class PvpCommands {
     /** Runs the reply on the server thread once the background read is done. */
     private static <T> int history(CommandSourceStack s, Supplier<CompletableFuture<T>> query, Reply<T> reply) {
         ServerPlayer player = s.getPlayer();
-        if (player != null && !s.hasPermission(OP_LEVEL)) {
-            long now = System.currentTimeMillis();
-            Long previous = lastHistoryQuery.get(player.getUUID());
-            if (previous != null && now - previous < HISTORY_COOLDOWN_MILLIS) return fail(s, Texts.TOO_OFTEN.of());
-            lastHistoryQuery.put(player.getUUID(), now);
+        if (player != null && !s.hasPermission(OP_LEVEL)
+                && !HISTORY_QUERIES.tryUse(player, System.currentTimeMillis())) {
+            return fail(s, Texts.TOO_OFTEN.of());
         }
         query.get().whenCompleteAsync((value, error) -> {
             if (error != null) {

@@ -131,14 +131,28 @@ class OpenDossierPayloadTest {
         DossierView v = view(profile(c, 12, 0.6));
         Msg nested = Texts.ADVICE_MECHANICS.of(Msg.literal("40%"), Msg.literal("70%"),
                 Texts.ADVICE_MECHANICS_COMBO.of("2.5"));
-        DossierView withTip = new DossierView(v.uuid(), v.name(), v.tier(), v.provisionalTier(), v.fightsToRank(),
-                v.nextTier(), v.targetTier(), v.tierProgress(), v.pointsToNextTier(), v.skill(), v.elo(),
-                v.peakElo(), v.validFights(), v.wins(), v.losses(), v.draws(), v.targetScore(), v.styleTags(),
-                v.metrics(), v.strengths(), v.weaknesses(), List.of(nested));
-        Msg decoded = roundTrip(withTip).recommendations().get(0);
+        Msg decoded = roundTrip(withTip(v, nested)).recommendations().get(0);
         assertEquals(nested, decoded);
         assertEquals("pvp_analysis.advice.mechanics", decoded.key());
         assertEquals(nested.english(), decoded.english());
+    }
+
+    @Test
+    void textNestedTooDeepIsSentAsEnglish() {
+        DossierView v = view(profile(c, 12, 0.6));
+        for (int levels = 1; levels <= 10; levels++) {
+            Msg deep = Texts.TICKS.of(1);
+            for (int i = 1; i < levels; i++) deep = Texts.LABELLED.of(deep, i);
+            Msg decoded = roundTrip(withTip(v, deep)).recommendations().get(0);
+            assertEquals(deep.english(), decoded.english(), levels + " levels");
+        }
+    }
+
+    private static DossierView withTip(DossierView v, Msg tip) {
+        return new DossierView(v.uuid(), v.name(), v.tier(), v.provisionalTier(), v.fightsToRank(),
+                v.nextTier(), v.targetTier(), v.tierProgress(), v.pointsToNextTier(), v.skill(), v.elo(),
+                v.peakElo(), v.validFights(), v.wins(), v.losses(), v.draws(), v.targetScore(), v.styleTags(),
+                v.metrics(), v.strengths(), v.weaknesses(), List.of(tip));
     }
 
     private static DossierView.Metric metric(DossierView v, String key) {

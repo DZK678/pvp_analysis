@@ -96,9 +96,10 @@ public record OpenDossierPayload(DossierView view) implements CustomPacketPayloa
         msg(buf, m, 0);
     }
 
-    /** Key, English fallback and arguments; too deep or too many arguments is sent as English text. */
+    /** Key, English fallback and arguments; too deep or too many arguments is sent as English text.
+     * The last level is always plain text, so the reader never meets a level it refuses. */
     private static void msg(FriendlyByteBuf buf, Msg m, int depth) {
-        if (depth >= MAX_DEPTH || m.args().size() > MAX_ARGS) m = Msg.literal(m.english());
+        if (depth >= MAX_DEPTH - 1 || m.args().size() > MAX_ARGS) m = Msg.literal(m.english());
         text(buf, m.key());
         text(buf, m.fallback());
         buf.writeVarInt(m.args().size());
