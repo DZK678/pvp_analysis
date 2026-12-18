@@ -28,6 +28,9 @@ public final class PlayerProfile {
     public Map<UUID, Long> opponentCooldowns = new HashMap<>();
     public Map<String, Integer> techniqueTotals = new HashMap<>();
     public CombatStyleProfile style = CombatStyleProfile.EMPTY;
+    /** Derived from the skill window like style; null without data. */
+    public Double avgAttackCharge;
+    public Double avgRetotemTicks;
 
     public PlayerProfile() {
     }

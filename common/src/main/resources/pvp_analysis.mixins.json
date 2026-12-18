@@ -4,7 +4,9 @@
   "package": "dev.pvpanalysis.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "BlockItemMixin",
     "ConnectionMixin",
+    "HealOrHarmMobEffectMixin",
     "LivingEntityMixin",
     "PlayerListInvoker",
     "PlayerListMixin",
@@ -14,7 +16,8 @@
     "ServerGamePacketListenerImplMixin",
     "ServerLevelMixin",
     "ServerPlayerGameModeMixin",
-    "ServerPlayerMixin"
+    "ServerPlayerMixin",
+    "ThrownEnderpearlMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

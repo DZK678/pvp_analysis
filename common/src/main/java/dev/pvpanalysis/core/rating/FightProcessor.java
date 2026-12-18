@@ -10,6 +10,7 @@ import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.core.model.PlayerProfile;
+import dev.pvpanalysis.core.technique.Technique;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,6 +19,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.ToIntFunction;
 
 /** Turns a finished session into a {@link FightRecord} and applies it to the players' profiles. */
 public final class FightProcessor {
@@ -76,6 +79,7 @@ public final class FightProcessor {
 
             r.eloAfter = round(profile.elo);
             r.skillAfter = round(profile.skill);
+            r.tier = PvpTier.of(profile, c).name();
             r.style = profile.style;
             record.participants.add(r);
         }
@@ -138,12 +142,29 @@ public final class FightProcessor {
         r.rangedShots = Math.max(p.rangedShots, p.rangedHits);
         r.rangedAccuracy = StyleCalculator.round(SkillCalculator.rangedAccuracy(p));
         p.techniques.forEach((k, v) -> r.techniques.put(k.name().toLowerCase(java.util.Locale.ROOT), v));
+        r.avgAttackCharge = round3(SkillCalculator.avgAttackCharge(p));
+        r.spearHits = p.spearHits;
+        r.spearDamage = round(p.spearDamage);
+        r.cartDamage = round(p.cartDamage);
+        r.meleeHitsTaken = p.meleeHitsTaken;
+        r.shieldBlocks = p.shieldBlocks;
+        r.shieldParries = p.shieldParries;
+        r.shieldParryRate = round3(SkillCalculator.shieldParryRate(p));
+        r.jumpResets = p.count(Technique.JUMP_RESET);
+        r.jumpResetRate = round3(SkillCalculator.jumpResetRate(p));
         r.fightStyle = StyleCalculator.fightStyle(p, s.durationSeconds());
 
         r.gear = p.gear;
         r.gearValue = round(costs.valueOf(p.gear));
         r.consumables.putAll(p.consumables);
         r.totemsPopped = p.totemsPopped;
+        r.retotems = p.retotems;
+        Double retotem = SkillCalculator.avgRetotemTicks(p);
+        r.avgRetotemTicks = retotem == null ? null : round(retotem);
+        r.healsUsed = p.heals;
+        r.wastedHeals = p.wastedHeals;
+        r.enemyHeals = p.enemyHeals;
+        r.healEfficiency = round3(SkillCalculator.healEfficiency(p));
         r.armorWear = p.armorWear;
         r.consumedValue = round(costs.consumedValue(p.consumables, p.armorWear));
         r.lostLoot = costs.priceLoot(p.lostItems);
@@ -157,13 +178,20 @@ public final class FightProcessor {
         s.weight = r.repeatOpponent ? c.repeatFightSkillWeight : 1;
         s.damageRatio = SkillCalculator.damageRatio(p.dealt, p.taken);
         s.mechanics = SkillCalculator.mechanics(p);
-        s.efficiency = SkillCalculator.resourceEfficiency(r.consumedValue, p.dealt, c);
+        s.efficiency = SkillCalculator.resourceEfficiency(r.consumedValue, p.dealt,
+                SkillCalculator.healEfficiency(p), c);
         s.consistency = SkillCalculator.consistency(r.outcome, p.defeats == 0);
         s.damageDealt = r.damageDealt;
         s.damageTaken = r.damageTaken;
         s.critRate = r.critRate;
         s.maxCombo = r.maxCombo;
         s.consumedValue = r.consumedValue;
+        s.avgAttackCharge = r.avgAttackCharge;
+        s.chargedHits = p.chargedHits;
+        s.avgRetotemTicks = r.avgRetotemTicks;
+        s.retotems = r.retotems;
+        s.defense = round3(SkillCalculator.defense(p));
+        s.healEfficiency = r.healEfficiency;
         s.style = r.fightStyle;
         return s;
     }
@@ -179,6 +207,24 @@ public final class FightProcessor {
         List<FightSample> window = SkillCalculator.window(profile.samples, c);
         profile.skill = SkillCalculator.skill(profile.samples, c);
         profile.style = StyleCalculator.profile(window);
+        profile.avgAttackCharge = round3(weightedMean(window, f -> f.avgAttackCharge, f -> f.chargedHits));
+        Double retotem = weightedMean(window, f -> f.avgRetotemTicks, f -> f.retotems);
+        profile.avgRetotemTicks = retotem == null ? null : round(retotem);
+    }
+
+    /** Mean of a per-fight average, weighted by fight weight and by how many events it averages. */
+    public static Double weightedMean(List<FightSample> samples, Function<FightSample, Double> value,
+                                       ToIntFunction<FightSample> count) {
+        double sum = 0;
+        double weights = 0;
+        for (FightSample f : samples) {
+            Double v = value.apply(f);
+            if (v == null) continue;
+            double w = f.weight * Math.max(1, count.applyAsInt(f));
+            sum += v * w;
+            weights += w;
+        }
+        return weights == 0 ? null : sum / weights;
     }
 
     private static void countFight(PlayerProfile profile, FightRecord.Participant r, long now) {
@@ -216,5 +262,9 @@ public final class FightProcessor {
 
     private static double round(double v) {
         return Math.round(v * 100) / 100.0;
+    }
+
+    private static Double round3(Double v) {
+        return v == null ? null : StyleCalculator.round(v);
     }
 }

@@ -15,6 +15,9 @@ import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.rating.FightProcessor;
+import dev.pvpanalysis.core.rating.PvpTier;
+import dev.pvpanalysis.core.review.PlayerReview;
+import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import dev.pvpanalysis.core.rating.SoftEloCalculator;
 import dev.pvpanalysis.core.storage.StorageManager;
 import dev.pvpanalysis.core.technique.TechniqueDetector;
@@ -126,6 +129,14 @@ public final class PvpAnalysis {
         }
     }
 
+    public PlayerReview review(PlayerProfile profile) {
+        return PlayerReviewAnalyzer.analyze(profile, config.get());
+    }
+
+    public PvpTier tier(PlayerProfile profile) {
+        return PvpTier.of(profile, config.get());
+    }
+
     public List<PlayerProfile> top(boolean byElo) {
         PvpConfig c = config.get();
         Comparator<PlayerProfile> order = Comparator.comparingDouble(p -> byElo ? p.elo : p.skill);
@@ -138,8 +149,9 @@ public final class PvpAnalysis {
         long now = clock.getAsLong();
         // Copied on the calling thread: the profile keeps changing while history is read
         PlayerProfile copy = StorageManager.GSON.fromJson(StorageManager.GSON.toJson(profile), PlayerProfile.class);
+        PlayerReview review = PlayerReviewAnalyzer.analyze(copy, config.get());
         return storage.fightsSince(profile.uuid, now - days * DAY).thenApply(fights -> {
-            JsonObject dossier = DossierBuilder.build(copy, fights, days, now);
+            JsonObject dossier = DossierBuilder.build(copy, fights, days, now, review);
             Path file = storage.dossierFile(copy.uuid, days);
             storage.saveDossier(file, dossier);
             webhook.sendDossier(dossier);

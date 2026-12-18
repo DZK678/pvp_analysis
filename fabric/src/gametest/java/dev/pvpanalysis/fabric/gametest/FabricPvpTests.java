@@ -16,6 +16,16 @@ public final class FabricPvpTests implements FabricGameTest {
         PvpScenarios.anchorAndCombatLog(h);
     }
 
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void modernMelee(GameTestHelper h) {
+        PvpScenarios.modernMelee(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void survivalIq(GameTestHelper h) {
+        PvpScenarios.survivalIq(h);
+    }
+
     @GameTest(template = "pvp_analysis:arena", batch = "disconnects", timeoutTicks = PvpScenarios.TIMEOUT)
     public void disconnects(GameTestHelper h) {
         PvpScenarios.disconnects(h);

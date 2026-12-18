@@ -20,6 +20,16 @@ public final class NeoForgePvpTests {
         PvpScenarios.anchorAndCombatLog(h);
     }
 
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void modernMelee(GameTestHelper h) {
+        PvpScenarios.modernMelee(h);
+    }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void survivalIq(GameTestHelper h) {
+        PvpScenarios.survivalIq(h);
+    }
+
     @GameTest(template = "arena", batch = "disconnects", timeoutTicks = PvpScenarios.TIMEOUT)
     public static void disconnects(GameTestHelper h) {
         PvpScenarios.disconnects(h);

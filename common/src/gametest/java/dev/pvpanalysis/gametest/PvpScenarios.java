@@ -25,11 +25,15 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.entity.projectile.ThrownEnderpearl;
+import net.minecraft.world.entity.vehicle.MinecartTNT;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -267,6 +271,179 @@ public final class PvpScenarios {
         });
     }
 
+    /** Mace and elytra air play, shield parries, jump-resets, attack charge, cobwebs and a spear (via config). */
+    public static void modernMelee(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+        a.getInventory().setItem(1, new ItemStack(Items.STICK));
+        a.getInventory().setItem(2, new ItemStack(Items.MACE));
+        a.getInventory().setItem(3, new ItemStack(Items.COBWEB));
+        a.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.ELYTRA));
+        b.getInventory().setItem(0, new ItemStack(Items.SHIELD));
+        b.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 1000, 3));
+        String spears = CombatHooks.core().config.display("spearItemPatterns");
+
+        h.runAtTickTime(READY, () -> {
+            set(h, "spearItemPatterns", spears + ",minecraft:stick"); // a stand-in for a backported spear
+            face(a, b);
+            face(b, a);
+            select(a, 2);
+            b.startUsingItem(InteractionHand.MAIN_HAND);
+        });
+        h.runAtTickTime(READY + 7, () -> {
+            h.assertTrue(b.isBlocking(), "b should be blocking");
+            smash(a, b); // blocked a moment after raising the shield: parry + mace block, before any damage
+            h.assertTrue(b.getHealth() == b.getMaxHealth(), "the shield should stop the smash");
+        });
+        h.runAtTickTime(READY + 20, () -> {
+            b.stopUsingItem();
+            select(a, 0);
+        });
+        h.runAtTickTime(READY + 40, () -> {
+            b.invulnerableTime = 0;
+            a.attack(b); // full charge, starts the fight
+        });
+        h.runAtTickTime(READY + 42, () -> {
+            b.jumpFromGround(); // two ticks after the hit: jump-reset
+            b.invulnerableTime = 0;
+            a.attack(b); // spam click
+        });
+        h.runAtTickTime(READY + 50, () -> {
+            select(a, 3);
+            BlockPos web = h.absolutePos(new BlockPos(5, 2, 5));
+            a.gameMode.useItemOn(a, a.level(), a.getMainHandItem(), InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(web.below()), Direction.UP, web.below(), false));
+            h.assertTrue(h.getLevel().getBlockState(web).is(Blocks.COBWEB), "cobweb should be placed");
+        });
+        h.runAtTickTime(READY + 55, () -> {
+            Vec3 far = h.absoluteVec(new Vec3(1.5, 2, 4.5));
+            a.teleportTo(far.x, far.y, far.z);
+            face(a, b);
+            select(a, 1);
+            b.invulnerableTime = 0;
+            a.attack(b); // 3.7 blocks away: spear jab
+        });
+        h.runAtTickTime(READY + 60, () -> {
+            heal(b);
+            select(a, 2);
+            smash(a, b); // mace right after the spear: spear-mace combo
+        });
+        // Smashes 6 ticks apart: smash() lifts the player off the ground, which the server notices a tick or two later
+        h.runAtTickTime(READY + 66, () -> {
+            heal(b);
+            a.startFallFlying();
+            smash(a, b); // diving out of a glide
+            a.stopFallFlying();
+        });
+        h.runAtTickTime(READY + 72, () -> {
+            heal(b);
+            smash(a, b);
+            smash(a, b); // no ground in between: Wind Burst chain
+            ThrownEnderpearl pearl = new ThrownEnderpearl(a.level(), a);
+            Vec3 at = h.absoluteVec(new Vec3(2.5, 2.6, 2.5));
+            pearl.setPos(at.x, at.y, at.z);
+            pearl.setDeltaMovement(0, -1, 0);
+            a.level().addFreshEntity(pearl);
+        });
+        h.runAtTickTime(READY + 88, () -> {
+            h.assertTrue(a.getZ() < h.absoluteVec(new Vec3(0, 0, 3.5)).z, "the pearl should have teleported a");
+            heal(b);
+            b.invulnerableTime = 0;
+            a.attack(b); // mace soon after the pearl landed
+        });
+        h.runAtTickTime(READY + 90, b::kill);
+        h.runAtTickTime(READY + 92, () -> {
+            set(h, "spearItemPatterns", spears);
+            FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
+            FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
+            equal(h, "outcome", Outcome.WIN, pa.outcome);
+            equal(h, "shield blocks", 1, pb.shieldBlocks);
+            equal(h, "shield parry", 1, pb.techniques.get("shield_parry"));
+            equal(h, "mace block", 1, pb.techniques.get("mace_block"));
+            equal(h, "jump reset", 1, pb.jumpResets);
+            h.assertTrue(pa.avgAttackCharge != null && pa.avgAttackCharge > 0.05 && pa.avgAttackCharge < 0.9,
+                    "attack charge should mix full and spammed swings: " + pa.avgAttackCharge);
+            equal(h, "cobweb", 1, pa.techniques.get("cobweb_trap"));
+            equal(h, "spear hits", 1, pa.spearHits);
+            equal(h, "spear jab", 1, pa.techniques.get("spear_jab"));
+            equal(h, "spear-mace combo", 1, pa.techniques.get("spear_mace_combo"));
+            equal(h, "elytra mace", 1, pa.techniques.get("elytra_mace"));
+            equal(h, "wind burst chain", 1, pa.techniques.get("wind_burst_chain"));
+            equal(h, "pearl mace", 1, pa.techniques.get("pearl_mace"));
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    /** Re-totem speed, heal efficiency and a TNT minecart set off without an attacker of its own. */
+    public static void survivalIq(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+        a.getInventory().setItem(1, new ItemStack(Items.GOLDEN_APPLE));
+        a.getInventory().setItem(2, new ItemStack(Items.TNT_MINECART));
+        b.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        BlockPos rail = h.absolutePos(new BlockPos(6, 2, 6));
+
+        h.runAtTickTime(READY, () -> {
+            face(a, b);
+            select(a, 0);
+            h.getLevel().setBlockAndUpdate(rail, Blocks.RAIL.defaultBlockState());
+            b.setHealth(1);
+            a.attack(b);
+            h.assertTrue(b.isAlive() && b.getOffhandItem().isEmpty(), "totem should have popped");
+        });
+        h.runAtTickTime(READY + 5, () -> b.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING)));
+        h.runAtTickTime(READY + 6, () -> {
+            select(a, 1);
+            a.startUsingItem(InteractionHand.MAIN_HAND); // at full health: wasted
+            b.setHealth(2);
+            MobEffects.HEAL.value().applyInstantenousEffect(null, a, b, 0, 1.0); // a splashes the enemy
+            MobEffects.HEAL.value().applyInstantenousEffect(b, b, b, 0, 1.0);    // b drinks at low health
+        });
+        h.runAtTickTime(READY + 45, () -> {
+            h.assertTrue(a.getInventory().getItem(1).isEmpty(), "apple should be eaten");
+            for (ServerPlayer p : List.of(a, b)) {
+                p.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 1000, 3));
+                heal(p);
+            }
+            select(a, 2);
+            a.gameMode.useItemOn(a, a.level(), a.getMainHandItem(), InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(rail), Direction.UP, rail, false));
+            List<MinecartTNT> carts = h.getLevel().getEntitiesOfClass(MinecartTNT.class, new AABB(rail).inflate(1));
+            h.assertTrue(carts.size() == 1, "one TNT minecart should be placed");
+            MinecartTNT cart = carts.get(0);
+            // As a rail or crash sets it off: the explosion itself names no attacker
+            h.getLevel().explode(cart, null, null, cart.getX(), cart.getY(), cart.getZ(), 4.0F, false,
+                    Level.ExplosionInteraction.NONE);
+            cart.discard();
+            if (b.isAlive()) b.kill();
+        });
+        h.runAtTickTime(READY + 47, () -> {
+            FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
+            FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
+            equal(h, "re-totems", 1, pb.retotems);
+            h.assertTrue(pb.avgRetotemTicks != null && pb.avgRetotemTicks >= 3 && pb.avgRetotemTicks <= 7,
+                    "re-totem should take about 5 ticks: " + pb.avgRetotemTicks);
+            equal(h, "a heals", 1, pa.healsUsed);
+            equal(h, "a wasted heals", 1, pa.wastedHeals);
+            equal(h, "a healed the enemy", 1, pa.enemyHeals);
+            equal(h, "b heals", 1, pb.healsUsed);
+            equal(h, "b wasted heals", 0, pb.wastedHeals);
+            equal(h, "cart burst", 1, pa.techniques.get("cart_burst"));
+            h.assertTrue(pa.cartDamage > 0, "cart damage should be credited to the player who placed it");
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    private static void heal(ServerPlayer p) {
+        p.setHealth(p.getMaxHealth());
+    }
+
     /** Both players hit each other, so leaving becomes combat logging. */
     private static void exchange(ServerPlayer a, ServerPlayer b) {
         a.invulnerableTime = b.invulnerableTime = 0;
@@ -281,6 +458,12 @@ public final class PvpScenarios {
     private static void commands(GameTestHelper h, ServerPlayer a) {
         String name = a.getScoreboardName();
         h.assertTrue(run(h, "pvp stats " + name, 4).stream().anyMatch(l -> l.startsWith("Skill Score")), "stats");
+        h.assertTrue(run(h, "pvp stats " + name, 4).stream().anyMatch(l -> l.startsWith("Тір: ")), "stats tier");
+        List<String> review = run(h, "pvp review " + name, 4);
+        h.assertTrue(review.stream().anyMatch(l -> l.startsWith("Тір: ")), "review tier: " + review);
+        h.assertTrue(review.stream().anyMatch(l -> l.startsWith("» ")), "review advice: " + review);
+        h.assertTrue(run(h, "pvp review " + name, 0).stream().noneMatch(l -> l.startsWith("Тір: ")),
+                "others' review needs permission");
         h.assertTrue(!run(h, "pvp top", 4).isEmpty(), "top");
         h.assertTrue(!run(h, "pvp top elo", 4).isEmpty(), "top elo");
         equal(h, "config reply", List.of("combatTimeoutSeconds: 30"), run(h, "pvp config combatTimeoutSeconds 30", 4));

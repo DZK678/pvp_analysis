@@ -20,15 +20,47 @@ public final class SkillCalculator {
         return total <= 0 ? 0.5 : dealt / total;
     }
 
+    // Mechanics parts. The first four always count; the optional ones join the average only when the fight
+    // measured them, so a fight without that data scores exactly as before they existed.
+    static final double CRIT = 0.30;
+    static final double COMBO = 0.25;
+    static final double TECHNIQUES = 0.30;
+    static final double SHIELD_BREAKS = 0.15;
+    static final double ATTACK_CHARGE = 0.15;
+    static final double DEFENSE = 0.10;
+    static final double RETOTEM = 0.10;
+    /** Re-totem at or below this many ticks is perfect; at or above the slow mark it scores 0. */
+    public static final double RETOTEM_FAST_TICKS = 4;
+    public static final double RETOTEM_SLOW_TICKS = 40;
+    /** Share of Resource Efficiency that wasted or enemy heals can take away. */
+    static final double HEAL_WASTE_PENALTY = 0.3;
+
     public static double mechanics(ParticipantState p) {
-        double critRate = critRate(p);
         double combo = clamp((p.maxCombo - 1) / 5.0);
         double shields = clamp(p.shieldsDisabled / 2.0);
         double techniques = 0;
         for (Map.Entry<Technique, Integer> e : p.techniques.entrySet()) techniques += e.getKey().weight * e.getValue();
         techniques = clamp(techniques / 4.0);
 
-        double score = critRate * 0.30 + combo * 0.25 + techniques * 0.30 + shields * 0.15;
+        double score = critRate(p) * CRIT + combo * COMBO + techniques * TECHNIQUES + shields * SHIELD_BREAKS;
+        double weight = CRIT + COMBO + TECHNIQUES + SHIELD_BREAKS;
+        Double charge = avgAttackCharge(p);
+        if (charge != null) {
+            score += attackChargeScore(charge) * ATTACK_CHARGE;
+            weight += ATTACK_CHARGE;
+        }
+        Double defense = defense(p);
+        if (defense != null) {
+            score += defense * DEFENSE;
+            weight += DEFENSE;
+        }
+        Double retotem = avgRetotemTicks(p);
+        if (retotem != null) {
+            score += retotemScore(retotem) * RETOTEM;
+            weight += RETOTEM;
+        }
+        score /= weight;
+
         int shots = Math.max(p.rangedShots, p.rangedHits);
         // Accuracy counts only for those who shoot, in proportion to how much of their damage is ranged
         if (shots > 0 && p.dealt > 0) {
@@ -36,6 +68,66 @@ public final class SkillCalculator {
             score = score * (1 - rangedPart) + (0.6 * rangedAccuracy(p) + 0.4 * score) * rangedPart;
         }
         return clamp(score);
+    }
+
+    /** Mean attack charge (0..1) of melee hits; null when no swing was measured. */
+    public static Double avgAttackCharge(ParticipantState p) {
+        return p.chargedHits == 0 ? null : p.chargeSum / p.chargedHits;
+    }
+
+    /** 0 at half charge or less (spam clicking), 1 at 90% and above. */
+    public static double attackChargeScore(double avgCharge) {
+        return clamp((avgCharge - 0.5) / 0.4);
+    }
+
+    /** Share of shield blocks that were parries; null without blocks. */
+    public static Double shieldParryRate(ParticipantState p) {
+        return p.shieldBlocks == 0 ? null : clamp((double) p.shieldParries / p.shieldBlocks);
+    }
+
+    /** Share of melee hits taken that were jump-reset; null when not hit in melee. */
+    public static Double jumpResetRate(ParticipantState p) {
+        return p.meleeHitsTaken == 0 ? null : clamp((double) p.count(Technique.JUMP_RESET) / p.meleeHitsTaken);
+    }
+
+    /**
+     * Defensive play: parry rate and jump-resets (half of all hits taken is already perfect), plus a bonus per
+     * blocked mace smash. Null when there was nothing to defend against.
+     */
+    public static Double defense(ParticipantState p) {
+        int maceBlocks = p.count(Technique.MACE_BLOCK);
+        if (p.shieldBlocks == 0 && maceBlocks == 0 && p.meleeHitsTaken < 3) return null;
+        double sum = 0;
+        int parts = 0;
+        Double parry = shieldParryRate(p);
+        if (parry != null) {
+            sum += parry;
+            parts++;
+        }
+        Double jump = jumpResetRate(p);
+        if (jump != null) {
+            sum += clamp(jump * 2);
+            parts++;
+        }
+        return clamp((parts == 0 ? 0 : sum / parts) + 0.25 * maceBlocks);
+    }
+
+    /** Mean ticks from a totem pop to the next totem in the offhand; null without re-totems. */
+    public static Double avgRetotemTicks(ParticipantState p) {
+        return p.retotems == 0 ? null : (double) p.retotemTicks / p.retotems;
+    }
+
+    public static double retotemScore(double avgTicks) {
+        return clamp((RETOTEM_SLOW_TICKS - avgTicks) / (RETOTEM_SLOW_TICKS - RETOTEM_FAST_TICKS));
+    }
+
+    /**
+     * Useful heals / all heals, where healing an opponent with a splash potion counts as a heal too; null without
+     * any heal.
+     */
+    public static Double healEfficiency(ParticipantState p) {
+        int total = p.heals + p.enemyHeals;
+        return total == 0 ? null : clamp((double) (p.heals - p.wastedHeals) / total);
     }
 
     public static double critRate(ParticipantState p) {
@@ -50,9 +142,15 @@ public final class SkillCalculator {
 
     /** 1 = free damage; 0.5 when the cost per 100 damage equals efficiencyCostReference; 0 without damage. */
     public static double resourceEfficiency(double consumedValue, double dealt, PvpConfig c) {
+        return resourceEfficiency(consumedValue, dealt, null, c);
+    }
+
+    /** As above; poor heal efficiency (wasted or enemy heals) removes up to 30% of it. */
+    public static double resourceEfficiency(double consumedValue, double dealt, Double healEfficiency, PvpConfig c) {
         if (dealt <= 0) return 0;
         double costPer100 = consumedValue * 100.0 / dealt;
-        return 1.0 / (1.0 + costPer100 / c.efficiencyCostReference);
+        double base = 1.0 / (1.0 + costPer100 / c.efficiencyCostReference);
+        return healEfficiency == null ? base : base * (1 - HEAL_WASTE_PENALTY * (1 - clamp(healEfficiency)));
     }
 
     /** Win part (60%) plus survival part (40%); averaging over fights yields win rate and survivability. */

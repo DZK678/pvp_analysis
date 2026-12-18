@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.CombatSessionManager;
+import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.config.ConfigManager;
 import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.cost.CombatCostTracker;
@@ -51,10 +52,10 @@ class CostAndStorageTest {
 
     private void fight(PvpAnalysis core, List<ItemInfo> loot) {
         core.sessions.onActivity(B);
-        core.sessions.onHit(new CombatSessionManager.Hit(A, B, 10, DamageKind.MELEE, Arena.SWORD, 0, 5));
+        core.sessions.onHit(new Hit(A, B, 10, DamageKind.MELEE, Arena.SWORD, 0, 5));
         core.sessions.onTotemPop(B, A);
         for (int i = 0; i < 80; i++) core.tick(++tick);
-        core.sessions.onHit(new CombatSessionManager.Hit(A, B, 10, DamageKind.MELEE, Arena.SWORD, 0, 5));
+        core.sessions.onHit(new Hit(A, B, 10, DamageKind.MELEE, Arena.SWORD, 0, 5));
         core.sessions.onDeath(B, A, loot);
         core.tick(++tick);
     }

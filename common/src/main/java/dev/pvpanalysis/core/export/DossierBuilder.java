@@ -6,6 +6,8 @@ import dev.pvpanalysis.core.model.CombatStyleProfile;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.core.model.PlayerProfile;
+import dev.pvpanalysis.core.rating.PvpTier;
+import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.storage.StorageManager;
 
 import java.util.ArrayList;
@@ -27,6 +29,15 @@ public final class DossierBuilder {
         double peakElo;
         int validFightsTotal;
         CombatStyleProfile overallStyle;
+        /** Ready-made review over the Skill Score window (see PlayerReviewAnalyzer). */
+        PvpTier tier;
+        PvpTier nextTier;
+        PvpTier targetTier;
+        Double pointsToNextTier;
+        Integer fightsToRank;
+        List<PlayerReview.MetricResult> strengths;
+        List<PlayerReview.MetricResult> weaknesses;
+        List<String> recommendations;
 
         int fights;
         int validFights;
@@ -41,6 +52,21 @@ public final class DossierBuilder {
         double avgCritRate;
         int bestCombo;
         double avgFightSeconds;
+        /** Null when the period has nothing to measure. */
+        Double avgAttackCharge;
+        Double avgRetotemTicks;
+        int retotems;
+        int shieldBlocks;
+        int shieldParries;
+        Double shieldParryRate;
+        int jumpResets;
+        Double jumpResetRate;
+        int spearHits;
+        double cartDamage;
+        int healsUsed;
+        int wastedHeals;
+        int enemyHeals;
+        Double healEfficiency;
         Map<String, Integer> techniques = new TreeMap<>();
         Map<String, Double> periodStyle = new TreeMap<>();
         Map<String, Opponent> opponents = new TreeMap<>();
@@ -63,6 +89,12 @@ public final class DossierBuilder {
 
     /** @param fights the player's fights, newest first */
     public static JsonObject build(PlayerProfile profile, List<FightRecord> fights, int days, long now) {
+        return build(profile, fights, days, now, null);
+    }
+
+    /** @param review added as tier, next_tier, strengths, weaknesses...; null leaves those keys out */
+    public static JsonObject build(PlayerProfile profile, List<FightRecord> fights, int days, long now,
+                                   PlayerReview review) {
         Dossier d = new Dossier();
         d.uuid = profile.uuid;
         d.name = profile.name;
@@ -73,9 +105,23 @@ public final class DossierBuilder {
         d.peakElo = round(profile.peakElo);
         d.validFightsTotal = profile.validFights;
         d.overallStyle = profile.style;
+        if (review != null) {
+            d.tier = review.currentTier;
+            d.nextTier = review.nextTier;
+            d.targetTier = review.targetTier;
+            d.pointsToNextTier = review.pointsToNextTier;
+            d.fightsToRank = review.fightsToRank;
+            d.strengths = review.strengths;
+            d.weaknesses = review.weaknesses;
+            d.recommendations = review.recommendations;
+        }
         long since = now - days * 86_400_000L;
         d.lossReport = LossReport.of(profile.uuid, fights, since);
 
+        double chargeSum = 0;
+        int chargeHits = 0;
+        double retotemSum = 0;
+        int meleeHitsTaken = 0;
         for (FightRecord f : fights) {
             FightRecord.Participant p = f.participant(profile.uuid);
             if (p == null || f.timestamp < since) continue;
@@ -94,6 +140,21 @@ public final class DossierBuilder {
             d.avgCritRate += p.critRate;
             d.avgFightSeconds += f.durationSeconds;
             d.bestCombo = Math.max(d.bestCombo, p.maxCombo);
+            if (p.avgAttackCharge != null) {
+                chargeSum += p.avgAttackCharge * Math.max(1, p.meleeHits);
+                chargeHits += Math.max(1, p.meleeHits);
+            }
+            if (p.avgRetotemTicks != null) retotemSum += p.avgRetotemTicks * p.retotems;
+            d.retotems += p.retotems;
+            d.shieldBlocks += p.shieldBlocks;
+            d.shieldParries += p.shieldParries;
+            d.jumpResets += p.jumpResets;
+            meleeHitsTaken += p.meleeHitsTaken;
+            d.spearHits += p.spearHits;
+            d.cartDamage += p.cartDamage;
+            d.healsUsed += p.healsUsed;
+            d.wastedHeals += p.wastedHeals;
+            d.enemyHeals += p.enemyHeals;
             p.techniques.forEach((k, v) -> d.techniques.merge(k, v, Integer::sum));
             p.fightStyle.forEach((k, v) -> d.periodStyle.merge(k, v, Double::sum));
             for (FightRecord.Participant o : f.participants) {
@@ -116,10 +177,21 @@ public final class DossierBuilder {
             d.periodStyle.replaceAll((k, v) -> round(v / n));
         }
         d.eloChange = round(d.eloChange);
+        d.cartDamage = round(d.cartDamage);
+        if (chargeHits > 0) d.avgAttackCharge = round3(chargeSum / chargeHits);
+        if (d.retotems > 0) d.avgRetotemTicks = round(retotemSum / d.retotems);
+        if (d.shieldBlocks > 0) d.shieldParryRate = round3((double) d.shieldParries / d.shieldBlocks);
+        if (meleeHitsTaken > 0) d.jumpResetRate = round3((double) d.jumpResets / meleeHitsTaken);
+        int heals = d.healsUsed + d.enemyHeals;
+        if (heals > 0) d.healEfficiency = round3(Math.max(0, (double) (d.healsUsed - d.wastedHeals) / heals));
         return StorageManager.GSON.toJsonTree(d).getAsJsonObject();
     }
 
     private static double round(double v) {
         return Math.round(v * 100) / 100.0;
+    }
+
+    private static double round3(double v) {
+        return Math.round(v * 1000) / 1000.0;
     }
 }

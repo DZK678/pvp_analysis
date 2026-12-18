@@ -19,5 +19,13 @@ public final class FightSample {
     public double critRate;
     public int maxCombo;
     public double consumedValue;
+    /** Null when not measured; the hit and re-totem counts weight the profile averages. */
+    public Double avgAttackCharge;
+    public int chargedHits;
+    public Double avgRetotemTicks;
+    public int retotems;
+    /** Defense (parries, jump-resets, blocked smashes) and heal efficiency, 0..1; null when not measured. */
+    public Double defense;
+    public Double healEfficiency;
     public Map<String, Double> style = new TreeMap<>();
 }

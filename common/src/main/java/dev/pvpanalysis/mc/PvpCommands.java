@@ -11,7 +11,10 @@ import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
+import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
+import dev.pvpanalysis.core.review.PlayerReview;
+import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -56,6 +59,9 @@ public final class PvpCommands {
                 .then(literal("stats")
                         .executes(c -> withPlayer(c, null, PvpCommands::stats))
                         .then(playerArg().executes(c -> withPlayer(c, word(c, "player"), PvpCommands::stats))))
+                .then(literal("review")
+                        .executes(c -> withPlayer(c, null, PvpCommands::review))
+                        .then(playerArg().executes(c -> withPlayer(c, word(c, "player"), PvpCommands::review))))
                 .then(literal("top")
                         .executes(c -> top(c, false))
                         .then(literal("skill").executes(c -> top(c, false)))
@@ -130,6 +136,7 @@ public final class PvpCommands {
     private static int stats(CommandSourceStack s, PlayerProfile p) {
         header(s, "Статистика " + p.name);
         line(s, "Skill Score", num(p.skill) + " / 1000");
+        line(s, "Тір", tierText(p));
         line(s, "Ело (форма)", num(p.elo) + " (пік " + num(p.peakElo) + ")");
         line(s, "Бої", p.validFights + " валідних, " + p.wins + "W / " + p.losses + "L / " + p.draws + "D"
                 + (p.combatLogs > 0 ? ", комбат-логів: " + p.combatLogs : ""));
@@ -139,6 +146,11 @@ public final class PvpCommands {
                     + num(avg(recent, f -> f.damageTaken)) + " отримано");
             line(s, "Середні метрики", "крити " + pct(avg(recent, f -> f.critRate)) + ", комбо "
                     + num(avg(recent, f -> f.maxCombo)) + ", витрати " + num(avg(recent, f -> f.consumedValue)));
+            if (p.avgAttackCharge != null || p.avgRetotemTicks != null) {
+                line(s, "Механіка", (p.avgAttackCharge != null ? "заряд атаки " + pct(p.avgAttackCharge) : "")
+                        + (p.avgAttackCharge != null && p.avgRetotemTicks != null ? ", " : "")
+                        + (p.avgRetotemTicks != null ? "ретотем " + num(p.avgRetotemTicks) + " тіків" : ""));
+            }
             line(s, "Стиль", String.join(", ", p.style.tags()));
             line(s, "Коефіцієнти", p.style.coefficients().entrySet().stream().filter(e -> e.getValue() >= 0.1)
                     .sorted(Map.Entry.<String, Double>comparingByValue().reversed()).limit(6)
@@ -158,10 +170,43 @@ public final class PvpCommands {
         }
         for (int i = 0; i < top.size(); i++) {
             PlayerProfile p = top.get(i);
-            line(s, (i + 1) + ". " + p.name, byElo ? num(p.elo) + " (Skill " + num(p.skill) + ")"
+            String tier = core().tier(p).name();
+            line(s, (i + 1) + ". " + p.name + " [" + tier + "]", byElo ? num(p.elo) + " (Skill " + num(p.skill) + ")"
                     : num(p.skill) + " (Ело " + num(p.elo) + ")");
         }
         return top.size();
+    }
+
+    private static String tierText(PlayerProfile p) {
+        PvpTier tier = core().tier(p);
+        if (tier != PvpTier.UNRANKED) return tier.name();
+        return "UNRANKED (ще " + (core().config.get().minFightsForTier - p.validFights) + " валідних боїв)";
+    }
+
+    private static int review(CommandSourceStack s, PlayerProfile p) {
+        PlayerReview r = core().review(p);
+        header(s, "Розбір " + p.name);
+        String tier = r.currentTier.name();
+        if (r.provisionalTier != null) tier += " (орієнтовно " + r.provisionalTier + ", ще " + r.fightsToRank + " боїв)";
+        line(s, "Тір", tier + ", Skill " + num(r.skill));
+        line(s, "Прогрес", r.nextTier == null ? "максимальний тір, порівняння з еталоном HT1"
+                : "до " + r.nextTier + " ще " + num(r.pointsToNextTier) + " Skill");
+        if (!r.strengths.isEmpty()) {
+            line(s, "Сильні сторони", r.strengths.stream()
+                    .map(m -> m.label + " " + PlayerReviewAnalyzer.format(m.value, m.unit))
+                    .collect(Collectors.joining(", ")));
+        }
+        for (PlayerReview.MetricResult m : r.weaknesses) {
+            s.sendSuccess(() -> Component.literal("✗ " + m.label + ": ").withStyle(ChatFormatting.RED)
+                    .append(Component.literal(PlayerReviewAnalyzer.format(m.value, m.unit) + " / треба "
+                            + PlayerReviewAnalyzer.format(m.target, m.unit) + " для " + r.targetTier)
+                            .withStyle(ChatFormatting.WHITE)), false);
+        }
+        for (String tip : r.recommendations) {
+            s.sendSuccess(() -> Component.literal("» ").withStyle(ChatFormatting.AQUA)
+                    .append(Component.literal(tip).withStyle(ChatFormatting.GRAY)), false);
+        }
+        return 1;
     }
 
     // ---- history based ----
@@ -187,8 +232,18 @@ public final class PvpCommands {
             line(s, "Удари", p.meleeHits + ", крити " + pct(p.critRate) + ", макс. комбо " + p.maxCombo
                     + ", пробито щитів " + p.shieldsDisabled
                     + (p.rangedShots > 0 ? ", точність стрільби " + pct(p.rangedAccuracy) : ""));
+            if (p.avgAttackCharge != null) line(s, "Заряд атаки", "у середньому " + pct(p.avgAttackCharge));
+            if (p.shieldBlocks > 0 || p.meleeHitsTaken > 0) {
+                line(s, "Захист", "блоків щитом " + p.shieldBlocks + " (парирувань " + p.shieldParries
+                        + "), джамп-ресетів " + p.jumpResets + " з " + p.meleeHitsTaken + " ударів");
+            }
             if (!p.techniques.isEmpty()) line(s, "Техніки", counts(p.techniques));
-            line(s, "Витрачено тотемів", p.totemsPopped + " (усі витрати: " + num(p.consumedValue) + ")");
+            String retotem = p.avgRetotemTicks == null ? ""
+                    : ", ретотем у середньому за " + num(p.avgRetotemTicks) + " тіків";
+            line(s, "Витрачено тотемів", p.totemsPopped + " (усі витрати: " + num(p.consumedValue) + ")" + retotem);
+            if (p.healsUsed + p.enemyHeals > 0) {
+                line(s, "Хіл", p.healsUsed + " (марно " + p.wastedHeals + ", вилікувано ворога " + p.enemyHeals + ")");
+            }
             if (!p.consumables.isEmpty()) line(s, "Витратники", counts(p.consumables));
             line(s, "Знос броні", String.valueOf(p.armorWear));
             line(s, "Втрачений лут", num(p.lostLootValue));

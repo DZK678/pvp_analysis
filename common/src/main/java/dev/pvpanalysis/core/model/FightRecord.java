@@ -58,6 +58,19 @@ public final class FightRecord {
         public int rangedHits;
         public double rangedAccuracy;
         public Map<String, Integer> techniques = new TreeMap<>();
+        // Optional numbers are null (absent from the JSON) when the fight gave nothing to measure
+        /** Mean attack cooldown charge of melee hits, 0..1. */
+        public Double avgAttackCharge;
+        public int spearHits;
+        public double spearDamage;
+        public double cartDamage;
+        public int meleeHitsTaken;
+        public int shieldBlocks;
+        /** Blocks made within shieldParryMinTicks..shieldParryMaxTicks of raising the shield. */
+        public int shieldParries;
+        public Double shieldParryRate;
+        public int jumpResets;
+        public Double jumpResetRate;
         public Map<String, Double> fightStyle = new TreeMap<>();
         public CombatStyleProfile style;
 
@@ -65,6 +78,13 @@ public final class FightRecord {
         public double gearValue;
         public Map<String, Integer> consumables = new TreeMap<>();
         public int totemsPopped;
+        /** Totems put back into the offhand after a pop, and the mean ticks that took. */
+        public int retotems;
+        public Double avgRetotemTicks;
+        public int healsUsed;
+        public int wastedHeals;
+        public int enemyHeals;
+        public Double healEfficiency;
         public int armorWear;
         public double consumedValue;
         public List<LostItem> lostLoot = new ArrayList<>();
@@ -75,6 +95,8 @@ public final class FightRecord {
         public double skillAfter;
         public double eloBefore;
         public double eloAfter;
+        /** Tier name (LT6..HT1 or UNRANKED) after this fight. */
+        public String tier;
     }
 
     public static final class LostItem {

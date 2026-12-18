@@ -5,15 +5,21 @@ import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.CombatSessionManager;
 import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.DisconnectReason;
+import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.model.WeaponKind;
+import dev.pvpanalysis.core.technique.SpearMatcher;
 import dev.pvpanalysis.mixin.PlayerListInvoker;
 import dev.pvpanalysis.mixin.ServerCommonPacketListenerImplAccessor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -24,14 +30,21 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.vehicle.MinecartTNT;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 /**
  * Entry points called by the shared mixins and by the loader adapters. Translates Minecraft objects into core events.
@@ -39,6 +52,13 @@ import java.util.UUID;
  */
 public final class CombatHooks {
     private static final int KNOCKBACK_TICKS = 20;
+    /** Moving further than this in one tick is a teleport, not speed. */
+    private static final double MAX_STEP = 10;
+    /** Items in this tag are spears, whatever their id; empty by default, for datapacks and backport mods. */
+    public static final TagKey<Item> SPEARS =
+            TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "spears"));
+    private static final Set<String> HEALING_FOODS =
+            Set.of("minecraft:golden_apple", "minecraft:enchanted_golden_apple");
 
     private record Pose(double x, double z, float yaw, float pitch) {
     }
@@ -53,6 +73,16 @@ public final class CombatHooks {
     private static final Map<UUID, ServerPlayer> gone = new HashMap<>();
     private static final Map<UUID, Pose> poses = new HashMap<>();
     private static final Map<UUID, Long> lastHurt = new HashMap<>();
+    private static final Map<UUID, Vec3> positions = new HashMap<>();
+    /** Movement during the last tick, blocks per tick. Server-side delta movement is unreliable for players. */
+    private static final Map<UUID, Vec3> velocities = new HashMap<>();
+    /** Players who popped a totem with no totem left in the offhand, to the tick of the pop. */
+    private static final Map<UUID, Long> retotemWatch = new HashMap<>();
+    /** Who placed each TNT minecart: a cart set off by a rail or a crash has no attacker of its own. */
+    private static final Map<Entity, UUID> cartOwners = new WeakHashMap<>();
+    /** The player inside {@code Player.attack} and the attack charge when the swing began. */
+    private static ServerPlayer swinging;
+    private static float swingCharge;
 
     private CombatHooks() {
     }
@@ -84,11 +114,20 @@ public final class CombatHooks {
         gone.clear();
         poses.clear();
         lastHurt.clear();
+        positions.clear();
+        velocities.clear();
+        retotemWatch.clear();
+        cartOwners.clear();
+        swinging = null;
     }
 
     public static void serverTick(MinecraftServer s) {
         guard(() -> {
-            for (ServerPlayer p : s.getPlayerList().getPlayers()) trackMovement(p);
+            for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+                trackMovement(p);
+                trackMotion(p);
+            }
+            watchRetotems(s);
             core.tick(s.getTickCount());
             gone.keySet().removeIf(id -> !core.sessions.isAwaitingReturn(id));
         });
@@ -102,6 +141,9 @@ public final class CombatHooks {
             if (!core.sessions.isAwaitingReturn(id)) gone.remove(id);
             poses.remove(id);
             lastHurt.remove(id);
+            positions.remove(id);
+            velocities.remove(id);
+            retotemWatch.remove(id);
         });
     }
 
@@ -162,9 +204,18 @@ public final class CombatHooks {
             if (attacker == null || attacker == victim || ignored(attacker) || ignored(victim)) return;
             DamageKind kind = kindOf(source);
             ItemStack weapon = source.getWeaponItem();
-            if (weapon == null) weapon = kind == DamageKind.MELEE ? attacker.getMainHandItem() : ItemStack.EMPTY;
-            core.sessions.onHit(new CombatSessionManager.Hit(attacker.getUUID(), victim.getUUID(), amount, kind,
-                    ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear));
+            ItemStack held = weapon != null ? weapon : attacker.getMainHandItem();
+            // Backports may give spear hits a damage type of their own; thorns also come "directly" from a player
+            boolean byHand = kind == DamageKind.MELEE || kind == DamageKind.OTHER
+                    && source.getDirectEntity() == attacker && !source.is(DamageTypes.THORNS);
+            boolean spear = byHand && isSpear(held);
+            if (spear) kind = DamageKind.MELEE;
+            if (weapon == null) weapon = kind == DamageKind.MELEE ? held : ItemStack.EMPTY;
+            double charge = kind == DamageKind.MELEE && swinging == attacker ? swingCharge : Double.NaN;
+            if (attacker.isFallFlying()) core.sessions.onGliding(attacker.getUUID());
+            core.sessions.onHit(new Hit(attacker.getUUID(), victim.getUUID(), amount, kind,
+                    ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear, charge, spear,
+                    spear ? reach(attacker, victim) : 0, spear ? closingSpeed(attacker, victim) : 0));
         });
     }
 
@@ -176,17 +227,70 @@ public final class CombatHooks {
         });
     }
 
-    public static void shieldHit(ServerPlayer victim, LivingEntity attacker, boolean disabled) {
+    /** @param ticksUsingShield how long the victim had held the shield up when it blocked */
+    public static void shieldHit(ServerPlayer victim, LivingEntity attacker, boolean disabled, int ticksUsingShield) {
         guard(() -> {
             if (attacker instanceof ServerPlayer a && a != victim && !ignored(a) && !ignored(victim)) {
                 core.sessions.onShieldHit(a.getUUID(), victim.getUUID(), disabled,
-                        WeaponKind.of(ItemConverter.id(a.getMainHandItem())));
+                        WeaponKind.of(ItemConverter.id(a.getMainHandItem())), ticksUsingShield, a.fallDistance);
             }
         });
     }
 
     public static void totemPopped(ServerPlayer player, DamageSource source) {
-        guard(() -> core.sessions.onTotemPop(player.getUUID(), uuid(attackerOf(source))));
+        guard(() -> {
+            core.sessions.onTotemPop(player.getUUID(), uuid(attackerOf(source)));
+            // A totem still in the offhand (the popped one was in the main hand) leaves nothing to re-totem
+            if (!player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
+                retotemWatch.put(player.getUUID(), core.sessions.now());
+            }
+        });
+    }
+
+    /** {@code Player.attack} begins; the charge is read before vanilla resets it. */
+    public static void swingStarted(ServerPlayer player, float charge) {
+        swinging = player;
+        swingCharge = charge;
+    }
+
+    public static void swingFinished(ServerPlayer player) {
+        if (swinging == player) swinging = null;
+    }
+
+    public static void jumped(ServerPlayer player) {
+        guard(() -> {
+            if (!ignored(player)) core.sessions.onJump(player.getUUID());
+        });
+    }
+
+    public static void pearlLanded(ServerPlayer player) {
+        guard(() -> {
+            if (!ignored(player)) core.sessions.onPearlLanded(player.getUUID());
+        });
+    }
+
+    public static void blockPlaced(ServerPlayer player, BlockPos pos, Block block) {
+        guard(() -> {
+            if (block != Blocks.COBWEB || ignored(player)) return;
+            Vec3 center = Vec3.atCenterOf(pos);
+            double nearest = Double.POSITIVE_INFINITY;
+            for (UUID id : core.sessions.activeOpponents(player.getUUID())) {
+                ServerPlayer o = server.getPlayerList().getPlayer(id);
+                if (o != null && o.level() == player.level()) {
+                    nearest = Math.min(nearest, Math.sqrt(o.getBoundingBox().distanceToSqr(center)));
+                }
+            }
+            core.sessions.onCobwebPlaced(player.getUUID(), nearest);
+        });
+    }
+
+    /** Instant health from a potion: drunk or splashed on oneself, or splashed on someone else. */
+    public static void instantHeal(ServerPlayer healer, ServerPlayer target) {
+        guard(() -> {
+            if (ignored(healer) || ignored(target)) return;
+            if (healer == target) core.sessions.onHeal(target.getUUID(), healthFraction(target));
+            else core.sessions.onHealedOther(healer.getUUID(), target.getUUID());
+        });
     }
 
     /** Called right before the inventory is dropped. */
@@ -209,8 +313,12 @@ public final class CombatHooks {
     /** Food or potion finished, or an item thrown. */
     public static void itemConsumed(ServerPlayer player, String itemId) {
         guard(() -> {
-            if (ignored(player)) core.sessions.onActivity(player.getUUID());
-            else core.sessions.onItemUsed(player.getUUID(), itemId);
+            if (ignored(player)) {
+                core.sessions.onActivity(player.getUUID());
+                return;
+            }
+            core.sessions.onItemUsed(player.getUUID(), itemId);
+            if (HEALING_FOODS.contains(itemId)) core.sessions.onHeal(player.getUUID(), healthFraction(player));
         });
     }
 
@@ -227,6 +335,8 @@ public final class CombatHooks {
         if (entity instanceof AbstractArrow arrow && arrow.getOwner() instanceof ServerPlayer shooter) {
             guard(() -> core.sessions.onShot(shooter.getUUID()));
         }
+        // Placed by hand on a rail: useItemOn is still running
+        if (entity instanceof MinecartTNT && interacting != null) cartOwners.put(entity, interacting.getUUID());
     }
 
     public static String itemId(ItemStack stack) {
@@ -271,6 +381,9 @@ public final class CombatHooks {
         Entity e = source.getEntity();
         if (e instanceof OwnableEntity pet) e = pet.getOwner();
         if (e == null && source.is(DamageTypes.BAD_RESPAWN_POINT)) e = interacting;
+        if (e == null && source.getDirectEntity() instanceof MinecartTNT cart && cartOwners.containsKey(cart)) {
+            e = server.getPlayerList().getPlayer(cartOwners.get(cart));
+        }
         return e instanceof ServerPlayer p ? p : null;
     }
 
@@ -278,6 +391,7 @@ public final class CombatHooks {
         Entity direct = source.getDirectEntity();
         if (source.is(DamageTypes.PLAYER_ATTACK)) return DamageKind.MELEE;
         if (direct instanceof EndCrystal) return DamageKind.CRYSTAL;
+        if (direct instanceof MinecartTNT) return DamageKind.CART;
         if (source.is(DamageTypes.BAD_RESPAWN_POINT)) return DamageKind.ANCHOR;
         if (direct instanceof AbstractArrow) return DamageKind.RANGED;
         return DamageKind.OTHER;
@@ -298,6 +412,53 @@ public final class CombatHooks {
         boolean pushed = hurt != null && core.sessions.now() - hurt <= KNOCKBACK_TICKS
                 || p.isInWater() || p.isPassenger();
         if (looked || !pushed) core.sessions.onActivity(p.getUUID());
+    }
+
+    /** Velocity from positions, plus the gliding and ground state the detector needs. */
+    private static void trackMotion(ServerPlayer p) {
+        UUID id = p.getUUID();
+        Vec3 now = p.position();
+        Vec3 before = positions.put(id, now);
+        Vec3 step = before == null ? Vec3.ZERO : now.subtract(before);
+        velocities.put(id, step.lengthSqr() > MAX_STEP * MAX_STEP ? Vec3.ZERO : step);
+        if (p.isFallFlying()) core.sessions.onGliding(id);
+        else if (p.onGround()) core.sessions.onGrounded(id);
+    }
+
+    private static void watchRetotems(MinecraftServer s) {
+        retotemWatch.entrySet().removeIf(e -> {
+            ServerPlayer p = s.getPlayerList().getPlayer(e.getKey());
+            if (p == null || !p.isAlive()) return true;
+            if (p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
+                core.sessions.onTotemEquipped(e.getKey());
+                return true;
+            }
+            return core.sessions.now() - e.getValue() > CombatSessionManager.RETOTEM_MAX_TICKS;
+        });
+    }
+
+    private static boolean isSpear(ItemStack stack) {
+        return !stack.isEmpty() && (stack.is(SPEARS)
+                || SpearMatcher.matches(ItemConverter.id(stack), core.config.get().spearItemPatterns));
+    }
+
+    /** From the attacker's eyes to the victim's hitbox, as vanilla measures reach. */
+    private static double reach(ServerPlayer attacker, ServerPlayer victim) {
+        return Math.sqrt(victim.getBoundingBox().distanceToSqr(attacker.getEyePosition()));
+    }
+
+    /** Blocks per second the two are approaching each other. */
+    private static double closingSpeed(ServerPlayer attacker, ServerPlayer victim) {
+        Vec3 towards = victim.position().subtract(attacker.position());
+        double length = towards.length();
+        if (length < 1e-6) return 0;
+        Vec3 relative = velocities.getOrDefault(attacker.getUUID(), Vec3.ZERO)
+                .subtract(velocities.getOrDefault(victim.getUUID(), Vec3.ZERO));
+        return relative.dot(towards) / length * 20;
+    }
+
+    private static double healthFraction(LivingEntity e) {
+        return e.getMaxHealth() <= 0 ? 0 : e.getHealth() / e.getMaxHealth();
     }
 
     private static PlayerSnapshot snapshot(UUID id) {

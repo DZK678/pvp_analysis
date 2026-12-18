@@ -2,6 +2,7 @@ package dev.pvpanalysis.core.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -84,7 +85,7 @@ public final class ConfigManager {
         }
     }
 
-    /** Current value for display (the webhook token is masked), or null for an unknown key. */
+    /** Current value for display (webhook token masked, lists comma-separated), or null for an unknown key. */
     public String display(String key) {
         int dot = key.indexOf('.');
         JsonObject parent = GSON.toJsonTree(config).getAsJsonObject();
@@ -94,6 +95,11 @@ public final class ConfigManager {
             parent = section.getAsJsonObject();
         }
         JsonElement value = parent.get(key.substring(dot + 1));
+        if (value != null && value.isJsonArray()) {
+            List<String> items = new ArrayList<>();
+            value.getAsJsonArray().forEach(e -> items.add(e.getAsString()));
+            return items.isEmpty() ? "[]" : String.join(",", items);
+        }
         if (value == null || !value.isJsonPrimitive()) return null;
         if (key.equals("webhook.token")) return value.getAsString().isEmpty() ? "(empty)" : "********";
         return value.getAsString();
@@ -119,11 +125,20 @@ public final class ConfigManager {
         }
         JsonElement old = parent.get(name);
         if (old == null && !itemValue) return "unknown key: " + key;
-        if (old != null && !old.isJsonPrimitive()) return "not a single value: " + key;
+        if (old != null && !old.isJsonPrimitive() && !old.isJsonArray()) return "not a single value: " + key;
 
         String value = raw.trim();
         try {
-            if (old != null && old.getAsJsonPrimitive().isBoolean()) {
+            if (old != null && old.isJsonArray()) {
+                // A comma-separated list; "[]" empties it
+                JsonArray list = new JsonArray();
+                if (!value.equals("[]")) {
+                    for (String part : value.split(",")) {
+                        if (!part.isBlank()) list.add(part.trim());
+                    }
+                }
+                parent.add(name, list);
+            } else if (old != null && old.getAsJsonPrimitive().isBoolean()) {
                 if (!value.equals("true") && !value.equals("false")) return key + ": true|false";
                 parent.addProperty(name, Boolean.parseBoolean(value));
             } else if (old != null && old.getAsJsonPrimitive().isString()) {
@@ -134,7 +149,8 @@ public final class ConfigManager {
             PvpConfig updated = GSON.fromJson(root, PvpConfig.class);
             String error = updated.validate();
             if (error != null) return error;
-            if (isTruncated(parent.get(name), updated, dot > 0 ? key.substring(0, dot) : null, name)) {
+            String section = dot > 0 ? key.substring(0, dot) : null;
+            if (parent.get(name).isJsonPrimitive() && isTruncated(parent.get(name), updated, section, name)) {
                 return key + ": whole number expected";
             }
             config = updated;

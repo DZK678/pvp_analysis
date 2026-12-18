@@ -1,91 +1,268 @@
+**English** | [Українська](README.uk.md)
+
 # PvP Analysis
 
-Серверний мод для **Minecraft 1.21.1** (NeoForge і Fabric), який непомітно аналізує PvP: оцінює скіл, веде м'яке Ело, розпізнає техніки, рахує втрати й віддає дані зовнішньому ШІ-боту. Клієнтам нічого встановлювати не треба.
+**Server-side PvP analytics for Minecraft 1.21.1 (Fabric and NeoForge).** The mod quietly watches player fights, rates skill, recognises techniques, tracks what each fight cost, and exports everything as JSON. Players don't need to install anything.
 
-## Встановлення
+## Features
 
-Потрібна Java 21. Покладіть jar у `mods/` виділеного сервера:
-- Fabric: `fabric/build/libs/pvp_analysis-fabric-1.21.1-1.0.0.jar` + Fabric API
-- NeoForge 21.1.x: `neoforge/build/libs/pvp_analysis-neoforge-1.21.1-1.0.0.jar`
+- **Skill Score (0–1000):** based on a player's last 25 fights: damage ratio, mechanics, resource efficiency and consistency.
+- **Tiers and review:** 12 tiers from `LT6` to `HT1`, and `/pvp review` with strengths, weaknesses against the next tier, and tips. See [Tiers and review](#tiers-and-review).
+- **Soft Elo:** shows current form. Wins give more than losses take, and the loss per fight is capped.
+- **Technique detection:** mace and elytra air play, spear jabs and charges, shield parries, jump-resets, cobweb traps, crystal, anchor and TNT minecart bursts, and more. See [Techniques and metrics](#techniques-and-metrics).
+- **Mechanics metrics:** attack cooldown discipline, re-totem speed and heal efficiency, for each fight and averaged in the profile.
+- **Spear support without dependencies:** recognises the vanilla spear of 1.21.11+ and spears from backport mods on 1.21.1.
+- **Combat style profiles:** coefficients from 0 to 1, plus tags such as `aggressive`, `elytra_mace` or `cooldown_disciplined`.
+- **Cost tracking:** gear, consumables, totems, armour wear and lost loot, priced with a configurable value table.
+- **Fair combat-log handling:** tells quitting apart from lost connections, kicks and server restarts.
+- **Anti-farm rules:** AFK kills don't count, and repeat fights against the same opponent don't change Elo.
+- **1v1 and group fights:** Elo for a kill is split by damage share.
+- **Silent by default:** players get no messages unless they run a command.
+- **Made for bots:** JSON files, an optional webhook, and 7- or 30-day player dossiers.
 
-Збірка: `./gradlew build`.
+## Installation
 
-## Команди
+Requires a dedicated server with Java 21. Put the jar for your loader in `mods/`:
 
-| Команда | Доступ | Дія |
+- **Fabric:** `pvp_analysis-fabric-1.21.1-1.0.0.jar` and [Fabric API](https://modrinth.com/mod/fabric-api)
+- **NeoForge 21.1.x:** `pvp_analysis-neoforge-1.21.1-1.0.0.jar`
+
+> Command output is currently in Ukrainian only.
+
+## Commands
+
+| Command | Access | Description |
 |---|---|---|
-| `/pvp stats [гравець]` | себе — усі, інших — OP | Skill, Ело, стиль, середні метрики |
-| `/pvp top [skill\|elo]` | усі | Топ (від 5 валідних боїв) |
-| `/pvp last [гравець]` | себе — усі, інших — OP | Розбір останнього бою |
-| `/pvp losses [гравець] [24h\|7d\|30d]` | себе — усі, інших — OP | Витрати й втрачений лут |
-| `/pvp dossier <гравець> [7d\|30d]` | OP | JSON-досьє у файл і на вебхук |
-| `/pvp config [ключ] [значення]` | OP | Перегляд і зміна конфігу без перезапуску |
+| `/pvp stats [player]` | Own: everyone, others: OP | Skill Score, tier, Elo, style and average metrics |
+| `/pvp review [player]` | Own: everyone, others: OP | Tier, progress to the next tier, strengths, weaknesses and tips |
+| `/pvp top [skill\|elo]` | Everyone | Leaderboard with tiers (requires 5 valid fights) |
+| `/pvp last [player]` | Own: everyone, others: OP | Breakdown of the last fight |
+| `/pvp losses [player] [24h\|7d\|30d]` | Own: everyone, others: OP | Resources spent and loot lost |
+| `/pvp dossier <player> [7d\|30d]` | OP | Saves a JSON dossier and sends it to the webhook, if enabled |
+| `/pvp config [key] [value]` | OP | Shows or changes settings without a restart |
 
-Доступ змінюють `commandPermissionLevel` (0) і `viewOthersPermissionLevel` (2).
+Use `commandPermissionLevel` (default `0`) and `viewOthersPermissionLevel` (default `2`) to change access.
 
-## Конфіг
+## Configuration
 
-`config/pvp_analysis.json`. Вкладені ключі пишуться через крапку; ключі з `:` — у лапках:
+Settings are stored in `config/pvp_analysis.json`. Changes made with `/pvp config` apply immediately, even to fights in progress. Use dots for nested keys, and quote keys that contain `:`:
 
 ```
 /pvp config combatTimeoutSeconds 40
 /pvp config skillWeights.mechanics 0.4
 /pvp config "itemValues.minecraft:mace" 800
+/pvp config spearItemPatterns minecraft:*_spear,*:spear,*:*_spear
 ```
 
-| Ключ | Типово | Опис |
+List values are written comma-separated; `[]` empties a list.
+
+| Key | Default | Description |
 |---|---|---|
-| `silentTracking` | `true` | Жодних повідомлень гравцям |
-| `combatTimeoutSeconds` | `25` | Combat tag; зміна діє й на активні бої |
-| `killOnCombatLog` | `false` | Чи вбивати гравця за комбат-лог |
-| `combatLogMinDamage` | `8.0` | Шкода (завдана + отримана), від якої вихід — комбат-лог; обмін ударами рахується завжди |
-| `combatLogGraceSeconds` | `45` | Скільки чекати на повернення після обриву зв'язку |
-| `ignoreTimeoutCombatLog` | `false` | `true` — обриви лише записуються, без штрафу |
-| `repeatOpponentCooldownMinutes` | `15` | Анти-фарм на одного суперника |
-| `skillWindow` / `minFightsForTop` | `25` / `5` | Вікно Skill і поріг для топу |
-| `eloKWin` / `eloKLoss` / `maxEloLoss` | `24` / `12` / `15` | М'яке Ело |
-| `gearPenaltyEnabled`, `eloDecayEnabled` | `false` | Опційні механіки |
-| `webhook.enabled` / `.url` / `.token` | `false` / — / — | Експорт |
+| `silentTracking` | `true` | Send players no unprompted messages |
+| `combatTimeoutSeconds` | `25` | Combat tag duration |
+| `killOnCombatLog` | `false` | Also kill combat loggers, dropping their loot |
+| `combatLogMinDamage` | `8.0` | Damage dealt + taken after which leaving counts as combat logging; trading hits always counts |
+| `combatLogGraceSeconds` | `45` | Time to reconnect after a lost connection |
+| `ignoreTimeoutCombatLog` | `false` | If `true`, lost connections are recorded but never penalised |
+| `repeatOpponentCooldownMinutes` | `15` | Anti-farm cooldown per opponent |
+| `skillWindow` / `minFightsForTop` | `25` / `5` | Fights used for Skill Score / needed for the leaderboard |
+| `minFightsForTier` | `5` | Valid fights needed for a tier; fewer means `UNRANKED` |
+| `tierThresholds.LT6` … `.HT1` | `0` … `950` | Lowest Skill Score of each tier. See [Tiers and review](#tiers-and-review) |
+| `eloKWin` / `eloKLoss` / `maxEloLoss` | `24` / `12` / `15` | Elo gain, loss and loss cap |
+| `gearPenaltyEnabled`, `eloDecayEnabled` | `false` | Optional gear adjustment and inactivity decay |
+| `spearItemPatterns` | `minecraft:*_spear`, `*:spear`, `*:*_spear` | Item ids treated as spears; `*` matches anything. See [Spears](#spears) |
+| `healWasteHealthFraction` | `0.85` | A heal used above this share of max health is wasted |
+| `techniques.*` | see [Techniques and metrics](#techniques-and-metrics) | Timing windows and distances for technique detection |
+| `webhook.enabled` / `.url` / `.token` | `false` / empty / empty | Webhook export |
 
-## Як рахується
+## How fights are rated
 
-- **Валідний бій:** не менше 3 с і взаємна шкода від 4 HP, або одностороння від 14 HP / збитий тотем / вбивство не-AFK цілі. Burst булавою, кристалом чи якорем не потребує 3 с.
-- **Без смерті** бій завершується нічиєю: Skill оновлюється, Ело — ні.
-- **Вихід під час бою** — поразка за Ело, якщо гравець не AFK, бій досяг `combatLogMinDamage` або був взаємним, і хтось із суперників ще на місці. Skill того, хто вийшов, не змінюється, доки `killOnCombatLog=false`.
-- **Групові бої:** Ело за перемогу ділиться за часткою шкоди по переможеному.
-- **Повторний суперник** на кулдауні: Ело не змінюється, вага бою для Skill — 0.25.
+- **Valid fights** last at least 3 seconds and have either 4+ HP of damage on both sides, 14+ HP on one side, a popped totem, or a kill on a non-AFK player. Mace, crystal and anchor bursts can be shorter.
+- **No death** means a draw: Skill Score is updated, Elo is not.
+- **Combat logging** is an Elo loss, unless the player was AFK or had no opponent left in the fight. The quitter's Skill Score stays the same unless `killOnCombatLog` is on.
+- **Repeat opponents** on cooldown don't affect Elo, and the fight has a weight of 0.25 in Skill Score.
+- **Mechanics** is made of crit rate (30%), combo length (25%), techniques (30%) and shield breaks (15%). Three more parts count only in fights where they were measured, so a fight without them scores as before: attack charge (15%: none at 50% charge or less, full from 90%), defense (10%: parry rate and jump-resets, where resetting half of the hits taken is already perfect, plus a bonus per blocked mace smash) and re-totem speed (10%: full at 4 ticks or less, none from 40).
+- **Resource Efficiency** loses up to 30% for wasted heals and for healing an opponent.
 
-### Причини виходу
+## Tiers and review
 
-| `disconnect_reason` | Коли | Наслідок |
+Skill Score maps to 12 tiers, lowest to highest: `LT6`, `HT6`, `LT5`, `HT5`, `LT4`, `HT4`, `LT3`, `HT3`, `LT2`, `HT2`, `LT1`, `HT1`. Players with fewer than `minFightsForTier` valid fights are `UNRANKED`. The default thresholds get closer together towards the top:
+
+| LT6 | HT6 | LT5 | HT5 | LT4 | HT4 | LT3 | HT3 | LT2 | HT2 | LT1 | HT1 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 150 | 250 | 350 | 450 | 540 | 630 | 710 | 785 | 850 | 905 | 950 |
+
+Change them with `/pvp config tierThresholds.HT3 720`. They must increase from `LT6` to `HT1` and stay within 0–1000. Tiers aren't stored: they're worked out from the current Skill Score, so new thresholds apply at once.
+
+`/pvp review` compares the player with the benchmarks of their next tier, or of `HT1` for players already at the top. An `UNRANKED` player is compared with the tier above the one their Skill Score would give. A tier's benchmark is its threshold divided by 1000, on a 0–1 scale, for every metric: Skill Score is a weighted average of 0–1 parts, so a player whose parts all reach that score sits right at the threshold.
+
+| Metric | Value | Score |
 |---|---|---|
-| `MANUAL` | Клієнт сам закрив з'єднання | Комбат-лог одразу |
-| `TIMEOUT` | Read timeout, `Connection reset`, повторний вхід поверх завислої сесії | Комбат-лог, якщо не повернувся за `combatLogGraceSeconds` |
-| `KICK` | Будь-яке відключення сервером: `/kick`, бан, AFK, спам | Без штрафу |
-| `SERVER_SHUTDOWN` | Зупинка сервера | Без штрафу |
+| `damage_ratio` | Dealt / (dealt + taken) | Same as value |
+| `attack_charge` | Mean attack charge | 0 at 50% charge, 1 at 90% |
+| `mechanics` | The Mechanics part of Skill Score | Same as value |
+| `defense` | Parries, jump-resets and blocked mace smashes | Same as value |
+| `retotem` | Mean re-totem ticks | 1 at 4 ticks, 0 at 40 |
+| `heal_efficiency` | Useful heals / all heals | Same as value |
+| `consistency` | Win part (60%) plus survival part (40%) | Same as value |
 
-`disconnect_status`: `combat_log`, `timeout_recovered` (повернувся вчасно) або `not_penalized`. Обидва поля є в учасника бою і лише тоді, коли він відключався. Поки триває очікування, бій не закрито, тож запис і вебхук з'являються після його завершення. Зупинка сервера скасовує очікування.
+Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness.
 
-За проксі (Velocity, BungeeCord) обрив між гравцем і проксі може виглядати для сервера як `MANUAL`.
+## Techniques and metrics
 
-## Дані
+Techniques appear under `techniques` in the fight record, counted per fight. The timing keys are under `techniques.` in the config.
 
-Тека `pvp_analysis/` у корені сервера:
-- `players/<uuid>.json` — профілі
-- `fights_history.jsonl` — один рядок на завершений бій (і невалідні, з `"valid": false`)
-- `dossiers/<uuid>_<N>d.json` — досьє
+| Key | Detected when | Config |
+|---|---|---|
+| `breach_swap` | A hit switching between a Breach mace and another weapon within a few ticks | `breachSwapTicks` (3) |
+| `stun_slam` | An axe disables a shield, then a mace smash or a second crit follows | `stunSlamTicks` (30) |
+| `shield_punish` | A sword crit right after disabling a shield | `shieldPunishTicks` (20) |
+| `wind_charge_mace` | A mace smash soon after throwing a wind charge | `windChargeTicks` (60) |
+| `elytra_mace` | A mace smash while gliding or right after the elytra closed | `elytraMaceTicks` (10) |
+| `wind_burst_chain` | Two or more mace smashes in a row without touching the ground, counted once per chain | `windBurstChainTicks` (60, longest gap) |
+| `pearl_mace` | A mace hit soon after an ender pearl teleport | `pearlMaceTicks` (30) |
+| `mace_block` | A falling mace smash stopped with a shield (credited to the defender) | `minSlamFallDistance` (1.5) |
+| `shield_parry` | A block made soon after raising the shield, not by holding it up | `shieldParryMinTicks` / `shieldParryMaxTicks` (2 / 8) |
+| `jump_reset` | A jump right after taking melee damage, to cut the knockback | `jumpResetTicks` (4) |
+| `cobweb_trap` | A cobweb placed near an opponent you are fighting | `cobwebTrapRadius` (2.5) |
+| `spear_jab` | A spear hit from far melee range | `spearJabMinDistance` (2.5) |
+| `spear_charge` | A spear hit while the two players close in fast (blocks per second) | `spearChargeMinSpeed` (8.0) |
+| `spear_mace_combo` | A spear hit, then a mace hit on the same target | `spearMaceComboTicks` (30) |
+| `crystal_burst`, `anchor_burst`, `cart_burst` | Damage from an end crystal, respawn anchor or TNT minecart | |
+| `combo` | Three hits in a row without being hit back | |
 
-## Вебхук
+Notes:
 
-`POST` з `Content-Type: application/json` і, якщо задано токен, `Authorization: Bearer <token>`. До трьох спроб при збої мережі, 429 чи 5xx.
+- A shield block just before the first damage of a fight still counts for that fight.
+- Vanilla shields block only from the 5th tick after being raised, so on 1.21.1 a parry falls between ticks 5 and 8.
+- The server sees jumps through movement packets. A jump in the same tick as the hit counts if it arrives after the hit.
+- A TNT minecart set off by a rail or a crash has no attacker in vanilla. Its damage goes to the player who placed the cart, or to the shooter if a flaming arrow set it off.
+
+Per-fight metrics in the fight record. A value that couldn't be measured in that fight (no melee hits, no totem popped) is left out of the JSON.
+
+| Fields | Meaning |
+|---|---|
+| `avg_attack_charge` | Mean attack cooldown, from 0 to 1, at the start of each melee swing that dealt damage |
+| `shield_blocks`, `shield_parries`, `shield_parry_rate` | Hits stopped by the player's shield, and how many were parries |
+| `melee_hits_taken`, `jump_resets`, `jump_reset_rate` | Melee hits received and how many were jump-reset |
+| `retotems`, `avg_retotem_ticks` | Totems put back into the offhand after a pop (within 10 seconds), and the mean ticks it took |
+| `heals_used`, `wasted_heals`, `enemy_heals`, `heal_efficiency` | Golden apples and instant health used, those used above `healWasteHealthFraction`, and opponents healed with your potions |
+| `spear_hits`, `spear_damage`, `cart_damage` | Spear and TNT minecart damage |
+
+The player profile keeps `avg_attack_charge` and `avg_retotem_ticks` over the Skill Score window, shown by `/pvp stats`. Dossiers sum or average all of these over the period.
+
+New style tags: `elytra_mace`, `spear_specialist`, `shield_parry`, `fast_retotem`, `cart_pvper`, `cooldown_disciplined` and `jump_resetter`. A coefficient that is only sometimes measured, such as `shield_parry`, is averaged over the fights that have it.
+
+### Spears
+
+Minecraft 1.21.1 has no spear, but backport mods add one. An item counts as a spear if its id matches `spearItemPatterns` or if it is in the item tag `#pvp_analysis:spears`. The defaults cover the vanilla spears of 1.21.11+ and the usual backport names, such as `somemod:spear` or `somemod:iron_spear`. For other names, add a pattern:
+
+```
+/pvp config spearItemPatterns minecraft:*_spear,*:spear,*:*_spear,somemod:*_lance
+```
+
+Or add the items to the tag in a datapack, in `data/pvp_analysis/tags/item/spears.json`:
 
 ```json
-{"event": "fight_finished", "schema_version": 1, "sent_at": 0, "fight": {"participants": []}}
+{"values": [{"id": "somemod:pike", "required": false}]}
+```
+
+Spear hits are recognised even when a mod uses its own damage type for them, as long as the damage comes straight from the player.
+
+### Disconnects
+
+| `disconnect_reason` | When | Result |
+|---|---|---|
+| `MANUAL` | The client closed the connection | Combat log, immediately |
+| `TIMEOUT` | Read timeout, connection reset, or logging in over a stuck session | Combat log if the player doesn't return within `combatLogGraceSeconds` |
+| `KICK` | Any disconnect by the server: `/kick`, ban, idling, spam | No penalty |
+| `SERVER_SHUTDOWN` | The server is stopping | No penalty |
+
+A `MANUAL` or `TIMEOUT` disconnect below the `combatLogMinDamage` threshold isn't penalised either. The fight stays open during the grace period, so its record and webhook arrive once it ends. Stopping the server cancels any pending penalty.
+
+> **Using Velocity or BungeeCord?** If a player loses connection to the proxy, your server may see it as `MANUAL`.
+
+## JSON and webhook integration
+
+Data is stored in `pvp_analysis/` in the server root:
+
+| File | Contents |
+|---|---|
+| `players/<uuid>.json` | Player profiles |
+| `fights_history.jsonl` | One finished fight per line, including invalid ones (`"valid": false`) |
+| `dossiers/<uuid>_<N>d.json` | Exported dossiers |
+
+A shortened fight record:
+
+```json
+{
+  "type": "1v1",
+  "valid": true,
+  "duration_seconds": 42.5,
+  "participants": [
+    {
+      "name": "Alex",
+      "outcome": "LOSS",
+      "combat_logged": true,
+      "disconnect_reason": "TIMEOUT",
+      "disconnect_status": "combat_log",
+      "damage_dealt": 18.5,
+      "techniques": {"stun_slam": 1, "shield_parry": 2},
+      "avg_attack_charge": 0.94,
+      "shield_blocks": 3,
+      "shield_parries": 2,
+      "retotems": 1,
+      "avg_retotem_ticks": 6.0,
+      "elo_before": 1000.0,
+      "elo_after": 994.0
+    }
+  ]
+}
+```
+
+`disconnect_reason` and `disconnect_status` only appear for players who disconnected during the fight. The status is `combat_log`, `timeout_recovered` (returned in time) or `not_penalized`.
+
+### Webhook
+
+The webhook is off by default. To enable it:
+
+```
+/pvp config webhook.url https://example.com/pvp
+/pvp config webhook.token your-token
+/pvp config webhook.enabled true
+```
+
+The mod sends valid fights and exported dossiers as JSON `POST` requests. If a token is set, it is sent as `Authorization: Bearer <token>`. Network errors, HTTP 429 and 5xx responses are retried, up to three attempts in total.
+
+```json
+{"event": "fight_finished", "schema_version": 1, "sent_at": 0, "fight": {}}
 {"event": "player_dossier", "schema_version": 1, "sent_at": 0, "dossier": {}}
 ```
 
-`fight` має той самий формат, що й рядок `fights_history.jsonl`. Токен зберігається в конфігу відкритим текстом, тож обмежте доступ до файлу.
+`fight` uses the same format as `fights_history.jsonl`; each participant has a `tier` after the fight. A dossier also carries the review:
 
-## Ліцензія
+```json
+{
+  "tier": "HT4",
+  "next_tier": "LT3",
+  "target_tier": "LT3",
+  "points_to_next_tier": 30.0,
+  "strengths": [{"metric": "heal_efficiency", "label": "Ефективність хілу", "unit": "ratio", "value": 1.0, "target": 0.63, "gap": 0.37}],
+  "weaknesses": [{"metric": "retotem", "label": "Швидкість ретотему", "unit": "ticks", "value": 30.0, "target": 17.32, "gap": 12.68}],
+  "recommendations": ["Ретотем 30.0 тіків → треба 17.3 тіків: ..."]
+}
+```
 
-MIT
+`next_tier` and `points_to_next_tier` are left out at `HT1`. An `UNRANKED` dossier adds `fights_to_rank`. `unit` is `ratio` (0 to 1) or `ticks` (lower is better), and `gap` is always the distance between `value` and `target`. The token is stored in the config as plain text, so restrict access to that file.
+
+## Building from source
+
+```
+./gradlew build
+```
+
+The jars are written to `fabric/build/libs/` and `neoforge/build/libs/`.
+
+## License
+
+[MIT](LICENSE)

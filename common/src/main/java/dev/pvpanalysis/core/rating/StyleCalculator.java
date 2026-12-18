@@ -26,7 +26,14 @@ public final class StyleCalculator {
             new Tag("combo", 0.5, "combo_fighter"),
             new Tag("mobility", 0.5, "mobile"),
             new Tag("sustain", 0.5, "sustain_heavy"),
-            new Tag("technique", 0.5, "technical"));
+            new Tag("technique", 0.5, "technical"),
+            new Tag("elytra_mace", 0.5, "elytra_mace"),
+            new Tag("spear", 0.4, "spear_specialist"),
+            new Tag("shield_parry", 0.5, "shield_parry"),
+            new Tag("retotem_speed", 0.6, "fast_retotem"),
+            new Tag("cart", 0.3, "cart_pvper"),
+            new Tag("attack_discipline", 0.7, "cooldown_disciplined"),
+            new Tag("jump_reset", 0.5, "jump_resetter"));
 
     private StyleCalculator() {
     }
@@ -50,20 +57,38 @@ public final class StyleCalculator {
         s.put("technique", techniques / 4.0);
         s.put("aggression", (p.initiator ? 0.3 : 0)
                 + 0.4 * SkillCalculator.damageRatio(p.dealt, p.taken) + 0.3 * Math.min(1, hitsPerSecond));
+        s.put("elytra_mace", p.count(Technique.ELYTRA_MACE) / 2.0);
+        s.put("spear", p.spearDamage / dealt);
+        s.put("cart", p.cartDamage / dealt);
+        // Present only when the fight measured them: a fight without blocks says nothing about parrying
+        putIfMeasured(s, "shield_parry", SkillCalculator.shieldParryRate(p));
+        Double jumpResets = SkillCalculator.jumpResetRate(p);
+        putIfMeasured(s, "jump_reset", jumpResets == null ? null : jumpResets * 2);
+        Double charge = SkillCalculator.avgAttackCharge(p);
+        putIfMeasured(s, "attack_discipline", charge == null ? null : SkillCalculator.attackChargeScore(charge));
+        Double retotem = SkillCalculator.avgRetotemTicks(p);
+        putIfMeasured(s, "retotem_speed", retotem == null ? null : SkillCalculator.retotemScore(retotem));
+        putIfMeasured(s, "heal_efficiency", SkillCalculator.healEfficiency(p));
         s.replaceAll((k, v) -> round(SkillCalculator.clamp(v)));
         return s;
     }
 
+    private static void putIfMeasured(Map<String, Double> style, String key, Double value) {
+        if (value != null) style.put(key, value);
+    }
+
+    /** Weighted mean of every coefficient over the fights that have it. */
     public static CombatStyleProfile profile(List<FightSample> samples) {
         Map<String, Double> sum = new TreeMap<>();
-        double weights = 0;
+        Map<String, Double> weights = new TreeMap<>();
         for (FightSample s : samples) {
-            weights += s.weight;
-            s.style.forEach((k, v) -> sum.merge(k, v * s.weight, Double::sum));
+            s.style.forEach((k, v) -> {
+                sum.merge(k, v * s.weight, Double::sum);
+                weights.merge(k, s.weight, Double::sum);
+            });
         }
-        if (weights == 0) return CombatStyleProfile.EMPTY;
-        double total = weights;
-        sum.replaceAll((k, v) -> round(v / total));
+        if (sum.isEmpty()) return CombatStyleProfile.EMPTY;
+        sum.replaceAll((k, v) -> round(v / weights.get(k)));
         List<String> tags = new ArrayList<>();
         for (Tag t : TAGS) {
             if (sum.getOrDefault(t.coefficient(), 0.0) >= t.threshold()) tags.add(t.tag());

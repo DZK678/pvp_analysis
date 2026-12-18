@@ -1,6 +1,11 @@
 package dev.pvpanalysis.core.config;
 
+import dev.pvpanalysis.core.rating.PvpTier;
+import dev.pvpanalysis.core.technique.SpearMatcher;
+
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Plain config object. Every field can be changed live via {@code /pvp config <key> <value>}. */
@@ -37,6 +42,10 @@ public final class PvpConfig {
     public int minFightsForTop = 5;
     public int topSize = 10;
     public SkillWeights skillWeights = new SkillWeights();
+    /** Valid fights needed before a player gets a tier; fewer means UNRANKED. */
+    public int minFightsForTier = 5;
+    /** Lowest Skill Score of each tier, LT6 to HT1, strictly increasing. */
+    public Map<String, Double> tierThresholds = defaultTierThresholds();
     /** Resource cost per 100 damage at which Resource Efficiency is exactly 0.5. */
     public double efficiencyCostReference = 150.0;
 
@@ -53,6 +62,13 @@ public final class PvpConfig {
     public double eloDecayPerDay = 2.0;
 
     public Techniques techniques = new Techniques();
+    /**
+     * Item ids treated as spears, as globs ({@code *} = anything). Items in the tag {@code #pvp_analysis:spears}
+     * count too. Covers the vanilla spear of 1.21.11+ and backport mods on 1.21.1 without depending on them.
+     */
+    public List<String> spearItemPatterns = new ArrayList<>(List.of("minecraft:*_spear", "*:spear", "*:*_spear"));
+    /** Healing (golden apple, instant health) above this share of max health counts as wasted. */
+    public double healWasteHealthFraction = 0.85;
     public Webhook webhook = new Webhook();
 
     // Combat cost
@@ -74,6 +90,20 @@ public final class PvpConfig {
         public int shieldPunishTicks = 20;
         public int windChargeTicks = 60;
         public double minSlamFallDistance = 1.5;
+        /** Mace smash at most this long after gliding stopped (or while still gliding). */
+        public int elytraMaceTicks = 10;
+        /** Longest gap between two airborne mace smashes of one Wind Burst chain. */
+        public int windBurstChainTicks = 60;
+        public int pearlMaceTicks = 30;
+        /** A block this soon after raising the shield is a parry; vanilla shields only block from tick 5. */
+        public int shieldParryMinTicks = 2;
+        public int shieldParryMaxTicks = 8;
+        public int jumpResetTicks = 4;
+        public double cobwebTrapRadius = 2.5;
+        public double spearJabMinDistance = 2.5;
+        /** Closing speed (blocks per second) from which a spear hit is a charge; sprinting is about 5.6. */
+        public double spearChargeMinSpeed = 8.0;
+        public int spearMaceComboTicks = 30;
     }
 
     public static final class Webhook {
@@ -81,6 +111,14 @@ public final class PvpConfig {
         public String url = "";
         public String token = "";
         public int timeoutSeconds = 10;
+    }
+
+    private static Map<String, Double> defaultTierThresholds() {
+        Map<String, Double> t = new LinkedHashMap<>();
+        double[] values = {0, 150, 250, 350, 450, 540, 630, 710, 785, 850, 905, 950};
+        PvpTier[] tiers = PvpTier.ranked();
+        for (int i = 0; i < tiers.length; i++) t.put(tiers[i].name(), values[i]);
+        return t;
     }
 
     private static Map<String, Double> defaultItemValues() {
@@ -129,6 +167,7 @@ public final class PvpConfig {
         if (viewOthersPermissionLevel < 0 || viewOthersPermissionLevel > 4) return "viewOthersPermissionLevel: 0..4";
         if (skillWindow < 1 || skillWindow > 100) return "skillWindow: 1..100";
         if (minFightsForTop < 1) return "minFightsForTop >= 1";
+        if (minFightsForTier < 0) return "minFightsForTier >= 0";
         if (topSize < 1 || topSize > 100) return "topSize: 1..100";
         if (repeatOpponentCooldownMinutes < 0) return "repeatOpponentCooldownMinutes >= 0";
         if (!in(repeatFightSkillWeight, 0.05, 1)) return "repeatFightSkillWeight: 0.05..1";
@@ -140,7 +179,14 @@ public final class PvpConfig {
             if (!in(d, 0, 1e9)) return "value must be >= 0";
         }
         if (eloDecayAfterDays < 0) return "eloDecayAfterDays >= 0";
-        if (skillWeights == null || techniques == null || webhook == null || itemValues == null) return "missing section";
+        if (skillWeights == null || techniques == null || webhook == null || itemValues == null
+                || spearItemPatterns == null || tierThresholds == null) return "missing section";
+        String tierError = validateTiers();
+        if (tierError != null) return tierError;
+        if (!in(healWasteHealthFraction, 0, 1)) return "healWasteHealthFraction: 0..1";
+        for (String p : spearItemPatterns) {
+            if (!SpearMatcher.isValidPattern(p)) return "spearItemPatterns: namespace:path with * wildcards, got " + p;
+        }
         SkillWeights w = skillWeights;
         if (!in(w.damageRatio, 0, 1e6) || !in(w.mechanics, 0, 1e6) || !in(w.resourceEfficiency, 0, 1e6)
                 || !in(w.consistency, 0, 1e6)
@@ -148,9 +194,18 @@ public final class PvpConfig {
             return "skillWeights must be >= 0 with a positive sum";
         }
         Techniques t = techniques;
-        if (t.breachSwapTicks < 0 || t.stunSlamTicks < 0 || t.shieldPunishTicks < 0 || t.windChargeTicks < 0
-                || !in(t.minSlamFallDistance, 0, 1e6)) {
-            return "techniques.* must be >= 0";
+        int[] windows = {t.breachSwapTicks, t.stunSlamTicks, t.shieldPunishTicks, t.windChargeTicks, t.elytraMaceTicks,
+                t.windBurstChainTicks, t.pearlMaceTicks, t.shieldParryMinTicks, t.shieldParryMaxTicks, t.jumpResetTicks,
+                t.spearMaceComboTicks};
+        for (int window : windows) {
+            if (window < 0) return "techniques.* must be >= 0";
+        }
+        double[] distances = {t.minSlamFallDistance, t.cobwebTrapRadius, t.spearJabMinDistance, t.spearChargeMinSpeed};
+        for (double d : distances) {
+            if (!in(d, 0, 1e6)) return "techniques.* must be >= 0";
+        }
+        if (t.shieldParryMinTicks > t.shieldParryMaxTicks) {
+            return "techniques.shieldParryMinTicks <= shieldParryMaxTicks";
         }
         if (webhook.timeoutSeconds < 1 || webhook.timeoutSeconds > 120) return "webhook.timeoutSeconds: 1..120";
         if (webhook.url == null || webhook.token == null) return "webhook.url/token must be strings";
@@ -161,6 +216,19 @@ public final class PvpConfig {
         for (Map.Entry<String, Double> e : itemValues.entrySet()) {
             if (e.getValue() == null || !in(e.getValue(), 0, 1e9)) return "itemValues." + e.getKey() + " >= 0";
         }
+        return null;
+    }
+
+    private String validateTiers() {
+        double previous = -1;
+        for (PvpTier tier : PvpTier.ranked()) {
+            Double t = tierThresholds.get(tier.name());
+            if (t == null) return "tierThresholds." + tier.name() + " is missing";
+            if (!in(t, 0, 1000)) return "tierThresholds." + tier.name() + ": 0..1000";
+            if (t <= previous) return "tierThresholds must increase from LT6 to HT1";
+            previous = t;
+        }
+        if (tierThresholds.size() != PvpTier.ranked().length) return "tierThresholds: only LT6..HT1 allowed";
         return null;
     }
 

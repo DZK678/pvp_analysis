@@ -18,6 +18,8 @@ import java.util.UUID;
 
 /** Mutable per-player counters inside one {@link CombatSession}. */
 public final class ParticipantState {
+    static final long NO_POP = Long.MIN_VALUE;
+
     public enum Status {
         ACTIVE, DEFEATED,
         /** Connection lost; may still come back without a penalty. */
@@ -64,8 +66,31 @@ public final class ParticipantState {
     long lastShotTick = -1;
     long lastRangedHitTick = -1;
     public final Map<Technique, Integer> techniques = new EnumMap<>(Technique.class);
+    /** Sum of the attack charge (0..1) over the melee hits whose swing was seen. */
+    public double chargeSum;
+    public int chargedHits;
+    public int spearHits;
+    public double spearDamage;
+    public double cartDamage;
+
+    // Defense
+    public int meleeHitsTaken;
+    /** Hits fully stopped by this player's shield. */
+    public int shieldBlocks;
+    /** Blocks made right after raising the shield. */
+    public int shieldParries;
 
     public int totemsPopped;
+    /** Tick of the last totem pop not yet followed by a new totem in the offhand. */
+    long totemPopTick = NO_POP;
+    public int retotems;
+    public long retotemTicks;
+    /** Golden apples eaten and instant health taken. */
+    public int heals;
+    /** Heals used while health was above healWasteHealthFraction. */
+    public int wastedHeals;
+    /** Opponents healed by this player's potions. */
+    public int enemyHeals;
     public final Map<String, Integer> consumables = new HashMap<>();
     public int armorWear;
     public final List<ItemInfo> lostItems = new ArrayList<>();
@@ -78,6 +103,10 @@ public final class ParticipantState {
 
     public void addTechniques(Collection<Technique> found) {
         for (Technique t : found) techniques.merge(t, 1, Integer::sum);
+    }
+
+    public int count(Technique t) {
+        return techniques.getOrDefault(t, 0);
     }
 
     /** Folds in counters of the same player from a session being merged into this one. */
@@ -113,7 +142,21 @@ public final class ParticipantState {
         rangedShots += o.rangedShots;
         rangedHits += o.rangedHits;
         o.techniques.forEach((k, v) -> techniques.merge(k, v, Integer::sum));
+        chargeSum += o.chargeSum;
+        chargedHits += o.chargedHits;
+        spearHits += o.spearHits;
+        spearDamage += o.spearDamage;
+        cartDamage += o.cartDamage;
+        meleeHitsTaken += o.meleeHitsTaken;
+        shieldBlocks += o.shieldBlocks;
+        shieldParries += o.shieldParries;
         totemsPopped += o.totemsPopped;
+        totemPopTick = Math.max(totemPopTick, o.totemPopTick);
+        retotems += o.retotems;
+        retotemTicks += o.retotemTicks;
+        heals += o.heals;
+        wastedHeals += o.wastedHeals;
+        enemyHeals += o.enemyHeals;
         o.consumables.forEach((k, v) -> consumables.merge(k, v, Integer::sum));
         armorWear += o.armorWear;
         lostItems.addAll(o.lostItems);

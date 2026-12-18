@@ -2,6 +2,7 @@ package dev.pvpanalysis.core.technique;
 
 import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.model.DamageKind;
+import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.WeaponKind;
 
@@ -37,6 +38,18 @@ public final class TechniqueDetector {
         boolean punishCounted;
 
         long windChargeTick = NEVER;
+
+        long glideTick = NEVER;
+        long groundTick = NEVER;
+        long pearlTick = NEVER;
+        long smashTick = NEVER;
+        boolean chainCounted;
+
+        long spearTick = NEVER;
+        UUID spearVictim;
+
+        long meleeHurtTick = NEVER;
+        boolean jumpResetCounted;
     }
 
     private final Supplier<PvpConfig> config;
@@ -74,6 +87,42 @@ public final class TechniqueDetector {
         state(player).windChargeTick = tick;
     }
 
+    /** The player is gliding with an elytra this tick. */
+    public void onGliding(UUID player, long tick) {
+        state(player).glideTick = tick;
+    }
+
+    /** The player stands on the ground this tick. Only matters for players with history, so it never allocates. */
+    public void onGrounded(UUID player, long tick) {
+        State s = states.get(player);
+        if (s != null) s.groundTick = tick;
+    }
+
+    /** An ender pearl just teleported the player. */
+    public void onPearlLanded(UUID player, long tick) {
+        state(player).pearlTick = tick;
+    }
+
+    /** @return true when the jump is a jump-reset of the melee hit just taken (counted once per hit) */
+    public boolean onJump(UUID player, long tick) {
+        State s = states.get(player);
+        int window = config.get().techniques.jumpResetTicks;
+        if (s == null || s.jumpResetCounted || !within(tick, s.meleeHurtTick, window)) return false;
+        s.jumpResetCounted = true;
+        return true;
+    }
+
+    /** True when holding the shield up this long before the block makes it a parry. */
+    public boolean isParry(int ticksUsingShield) {
+        PvpConfig.Techniques t = config.get().techniques;
+        return ticksUsingShield >= t.shieldParryMinTicks && ticksUsingShield <= t.shieldParryMaxTicks;
+    }
+
+    /** A falling mace smash, the kind a shield block turns into a Mace Block. */
+    public boolean isSmash(WeaponKind weapon, double fallDistance) {
+        return weapon == WeaponKind.MACE && fallDistance > config.get().techniques.minSlamFallDistance;
+    }
+
     /** The attacker disabled the victim's shield. Only axes open a Stun Slam / Shield Punish window. */
     public void onShieldDisabled(UUID attacker, UUID victim, long tick, WeaponKind weapon) {
         if (weapon != WeaponKind.AXE) return;
@@ -91,11 +140,13 @@ public final class TechniqueDetector {
         return s != null && victim.equals(s.breakVictim) && within(tick, s.breakTick, config.get().techniques.stunSlamTicks);
     }
 
-    public List<Technique> onHit(UUID attacker, UUID victim, long tick, DamageKind kind, ItemInfo weapon,
-                                 double fallDistance) {
-        if (kind == DamageKind.CRYSTAL) return List.of(Technique.CRYSTAL_BURST);
-        if (kind == DamageKind.ANCHOR) return List.of(Technique.ANCHOR_BURST);
-        if (kind != DamageKind.MELEE) return List.of();
+    public List<Technique> onHit(Hit hit, long tick) {
+        UUID attacker = hit.attacker();
+        UUID victim = hit.victim();
+        if (hit.kind() == DamageKind.CRYSTAL) return List.of(Technique.CRYSTAL_BURST);
+        if (hit.kind() == DamageKind.ANCHOR) return List.of(Technique.ANCHOR_BURST);
+        if (hit.kind() == DamageKind.CART) return List.of(Technique.CART_BURST);
+        if (hit.kind() != DamageKind.MELEE) return List.of();
 
         PvpConfig.Techniques t = config.get().techniques;
         State s = state(attacker);
@@ -103,8 +154,12 @@ public final class TechniqueDetector {
 
         s.hitTick = tick;
         s.hitVictim = victim;
-        s.hitWeapon = weapon.weaponKind();
+        s.hitWeapon = hit.weapon().weaponKind();
         s.hitCounted = false;
+
+        State v = state(victim);
+        v.meleeHurtTick = tick;
+        v.jumpResetCounted = false;
 
         // swap -> hit order
         if (!s.swapCounted && within(tick, s.swapTick, t.breachSwapTicks) && isBreachPair(s.swapFrom, s.swapTo)
@@ -114,7 +169,23 @@ public final class TechniqueDetector {
             found.add(Technique.BREACH_SWAP);
         }
 
-        if (s.hitWeapon == WeaponKind.MACE && fallDistance > t.minSlamFallDistance) {
+        if (hit.spear()) {
+            if (hit.distance() >= t.spearJabMinDistance) found.add(Technique.SPEAR_JAB);
+            if (hit.closingSpeed() >= t.spearChargeMinSpeed) found.add(Technique.SPEAR_CHARGE);
+            s.spearTick = tick;
+            s.spearVictim = victim;
+        } else if (s.hitWeapon == WeaponKind.MACE) {
+            if (victim.equals(s.spearVictim) && within(tick, s.spearTick, t.spearMaceComboTicks)) {
+                s.spearTick = NEVER;
+                found.add(Technique.SPEAR_MACE_COMBO);
+            }
+            if (within(tick, s.pearlTick, t.pearlMaceTicks)) {
+                s.pearlTick = NEVER;
+                found.add(Technique.PEARL_MACE);
+            }
+        }
+
+        if (isSmash(s.hitWeapon, hit.fallDistance())) {
             if (within(tick, s.windChargeTick, t.windChargeTicks)) {
                 s.windChargeTick = NEVER;
                 found.add(Technique.WIND_CHARGE_MACE);
@@ -123,6 +194,19 @@ public final class TechniqueDetector {
                 s.slamCounted = true;
                 found.add(Technique.STUN_SLAM);
             }
+            if (within(tick, s.glideTick, t.elytraMaceTicks)) {
+                s.glideTick = NEVER;
+                found.add(Technique.ELYTRA_MACE);
+            }
+            // Ground seen on the smash tick came after it: the server polls positions at the end of the tick
+            boolean chained = s.groundTick < s.smashTick && within(tick, s.smashTick, t.windBurstChainTicks);
+            if (!chained) {
+                s.chainCounted = false;
+            } else if (!s.chainCounted) {
+                s.chainCounted = true;
+                found.add(Technique.WIND_BURST_CHAIN);
+            }
+            s.smashTick = tick;
         }
         return found;
     }

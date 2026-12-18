@@ -88,6 +88,8 @@ class TechniqueTest {
         arena.run(25);
         mace(6);
         arena.run(5);
+        arena.sessions.onGrounded(A); // landed between the smashes: no Wind Burst chain
+        arena.run(1);
         mace(6);
         assertEquals(Map.of("wind_charge_mace", 1), finish());
     }

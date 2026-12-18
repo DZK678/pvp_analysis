@@ -3,6 +3,7 @@ package dev.pvpanalysis;
 import com.google.gson.Gson;
 import dev.pvpanalysis.core.combat.CombatSession;
 import dev.pvpanalysis.core.combat.CombatSessionManager;
+import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.cost.CombatCostTracker;
 import dev.pvpanalysis.core.model.DamageKind;
@@ -29,6 +30,7 @@ final class Arena {
     static final ItemInfo AXE = ItemInfo.of("minecraft:netherite_axe", 1);
     static final ItemInfo MACE = ItemInfo.of("minecraft:mace", 1);
     static final ItemInfo BREACH_MACE = ItemInfo.of("minecraft:mace", 1, Map.of("minecraft:breach", 4));
+    static final ItemInfo SPEAR = ItemInfo.of("minecraft:iron_spear", 1);
 
     PvpConfig config = new PvpConfig();
     long tick;
@@ -73,8 +75,22 @@ final class Arena {
     }
 
     Arena hit(UUID from, UUID to, double amount, DamageKind kind, ItemInfo weapon, double fall) {
-        sessions.onHit(new CombatSessionManager.Hit(from, to, amount, kind, weapon, fall, 1));
+        sessions.onHit(new Hit(from, to, amount, kind, weapon, fall, 1));
         return this;
+    }
+
+    Arena hit(Hit hit) {
+        sessions.onHit(hit);
+        return this;
+    }
+
+    /** A melee hit whose swing started with this attack charge. */
+    Arena swing(UUID from, UUID to, double amount, double charge) {
+        return hit(new Hit(from, to, amount, DamageKind.MELEE, SWORD, 0, 1, charge, false, 0, 0));
+    }
+
+    Arena spear(UUID from, UUID to, double amount, double distance, double closingSpeed) {
+        return hit(new Hit(from, to, amount, DamageKind.MELEE, SPEAR, 0, 1, Double.NaN, true, distance, closingSpeed));
     }
 
     /** A four second even trade that ends with the loser's death. */

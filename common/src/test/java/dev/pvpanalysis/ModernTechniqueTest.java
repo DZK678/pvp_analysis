@@ -1,0 +1,260 @@
+package dev.pvpanalysis;
+
+import dev.pvpanalysis.core.model.DamageKind;
+import dev.pvpanalysis.core.model.FightRecord;
+import dev.pvpanalysis.core.model.ItemInfo;
+import dev.pvpanalysis.core.model.WeaponKind;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static dev.pvpanalysis.Arena.A;
+import static dev.pvpanalysis.Arena.B;
+import static dev.pvpanalysis.Arena.C;
+import static dev.pvpanalysis.Arena.MACE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Mace and elytra air play, melee fundamentals, spears and survival IQ. */
+class ModernTechniqueTest {
+    private final Arena arena = new Arena().run(1);
+
+    private FightRecord.Participant finish(java.util.UUID who) {
+        arena.run(502);
+        return arena.last(who);
+    }
+
+    private void mace(double fall) {
+        arena.hit(A, B, 5, DamageKind.MELEE, MACE, fall);
+    }
+
+    // ---- Mace & elytra ----
+
+    @Test
+    void elytraMaceRightAfterGliding() {
+        arena.sessions.onGliding(A);
+        arena.run(8);
+        mace(5);
+        arena.run(2);
+        mace(5); // the glide was used up by the first smash
+        assertEquals(Map.of("elytra_mace", 1, "wind_burst_chain", 1), finish(A).techniques);
+    }
+
+    @Test
+    void elytraMaceNeedsSmashInsideWindow() {
+        arena.sessions.onGliding(A);
+        arena.run(5);
+        mace(0.5); // no fall: not a smash
+        arena.sessions.onGliding(A);
+        arena.run(11);
+        arena.sessions.onGrounded(A);
+        arena.run(1);
+        mace(5);
+        assertEquals(Map.of(), finish(A).techniques);
+    }
+
+    @Test
+    void windBurstChainCountsOncePerAirborneSeries() {
+        mace(6);
+        arena.run(20);
+        mace(6);
+        arena.run(20);
+        mace(6);
+        arena.sessions.onGrounded(A);
+        arena.run(1);
+        mace(6);
+        arena.run(15);
+        mace(6);
+        assertEquals(2, finish(A).techniques.get("wind_burst_chain"));
+    }
+
+    @Test
+    void windBurstChainBreaksOnLongGap() {
+        mace(6);
+        arena.run(61);
+        mace(6);
+        assertNull(finish(A).techniques.get("wind_burst_chain"));
+    }
+
+    @Test
+    void pearlMace() {
+        arena.sessions.onPearlLanded(A);
+        arena.run(20);
+        mace(0);
+        arena.sessions.onPearlLanded(A);
+        arena.run(31);
+        mace(0);
+        assertEquals(Map.of("pearl_mace", 1), finish(A).techniques);
+    }
+
+    @Test
+    void maceBlockAndParryCountAsDefense() {
+        arena.hit(B, A, 1);
+        arena.sessions.onShieldHit(A, B, false, WeaponKind.MACE, 6, 5);  // raised just in time, mace smash
+        arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD, 40, 0); // held up for 2 s: passive
+        arena.sessions.onShieldHit(A, B, true, WeaponKind.AXE, 5, 0);     // disabled: no parry
+        FightRecord.Participant b = finish(B);
+        assertEquals(Map.of("mace_block", 1, "shield_parry", 1), b.techniques);
+        assertEquals(3, b.shieldBlocks);
+        assertEquals(1, b.shieldParries);
+        assertEquals(0.333, b.shieldParryRate);
+    }
+
+    @Test
+    void blockJustBeforeFirstDamageBelongsToFight() {
+        arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD, 3, 0);
+        arena.run(10).hit(A, B, 5);
+        assertEquals(1, finish(B).shieldParries);
+
+        arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD, 3, 0);
+        arena.run(41).hit(A, B, 5);
+        assertEquals(0, finish(B).shieldBlocks, "too old to be part of the fight");
+    }
+
+    @Test
+    void jumpResetOncePerHitInsideWindow() {
+        arena.hit(A, B, 4).run(2);
+        arena.sessions.onJump(B);
+        arena.sessions.onJump(B);
+        arena.run(10).hit(A, B, 4).run(5);
+        arena.sessions.onJump(B);
+        FightRecord.Participant b = finish(B);
+        assertEquals(1, b.jumpResets);
+        assertEquals(2, b.meleeHitsTaken);
+        assertEquals(0.5, b.jumpResetRate);
+    }
+
+    @Test
+    void jumpRightAfterEachHitIsReset() {
+        for (int i = 0; i < 3; i++) {
+            arena.hit(A, B, 2);
+            arena.sessions.onJump(B);
+            arena.run(11);
+        }
+        assertEquals(3, finish(B).jumpResets);
+    }
+
+    @Test
+    void attackChargeAveragesMeasuredSwings() {
+        arena.swing(A, B, 5, 1.0).run(12).swing(A, B, 5, 1.0).run(3).swing(A, B, 1, 0.4).hit(A, B, 1);
+        FightRecord.Participant a = finish(A);
+        assertEquals(0.8, a.avgAttackCharge);
+        assertNull(arena.last(B).avgAttackCharge, "never swung");
+    }
+
+    @Test
+    void cobwebTrapNeedsFightAndRadius() {
+        arena.sessions.onCobwebPlaced(A, 1.0); // no fight yet
+        arena.hit(A, B, 5);
+        arena.sessions.onCobwebPlaced(A, 2.0);
+        arena.sessions.onCobwebPlaced(A, 3.0);
+        assertEquals(1, finish(A).techniques.get("cobweb_trap"));
+        assertTrue(arena.sessions.activeOpponents(A).isEmpty(), "fight is over");
+    }
+
+    @Test
+    void activeOpponentsAreThoseStillFighting() {
+        arena.hit(A, B, 5);
+        assertEquals(java.util.Set.of(B), arena.sessions.activeOpponents(A));
+        assertEquals(java.util.Set.of(), arena.sessions.activeOpponents(C));
+    }
+
+    // ---- Spear ----
+
+    @Test
+    void spearJabChargeAndMaceCombo() {
+        arena.spear(A, B, 4, 3.4, 2);    // far: jab
+        arena.run(12).spear(A, B, 4, 1.5, 11); // close but fast: charge
+        arena.run(10);
+        mace(0);                          // 10 ticks after the spear: combo
+        FightRecord.Participant a = finish(A);
+        assertEquals(Map.of("spear_jab", 1, "spear_charge", 1, "spear_mace_combo", 1, "combo", 1), a.techniques);
+        assertEquals(2, a.spearHits);
+        assertEquals(8.0, a.spearDamage);
+        assertEquals(0.615, a.fightStyle.get("spear"), "8 of 13 damage");
+    }
+
+    @Test
+    void spearMaceComboNeedsSameTargetAndWindow() {
+        arena.spear(A, B, 4, 2, 0).hit(A, C, 4, DamageKind.MELEE, MACE, 0);
+        arena.run(12).spear(A, B, 4, 2, 0).run(31).hit(A, B, 4, DamageKind.MELEE, MACE, 0);
+        assertNull(finish(A).techniques.get("spear_mace_combo"));
+    }
+
+    @Test
+    void spearPatternsCoverVanillaAndBackports() {
+        var p = arena.config.spearItemPatterns;
+        assertTrue(dev.pvpanalysis.core.technique.SpearMatcher.matches("minecraft:netherite_spear", p));
+        assertTrue(dev.pvpanalysis.core.technique.SpearMatcher.matches("spearmod:spear", p));
+        assertTrue(dev.pvpanalysis.core.technique.SpearMatcher.matches("backport:copper_spear", p));
+        assertTrue(!dev.pvpanalysis.core.technique.SpearMatcher.matches("minecraft:trident", p));
+        assertTrue(!dev.pvpanalysis.core.technique.SpearMatcher.matches("minecraft:spear_head", p));
+        assertTrue(dev.pvpanalysis.core.technique.SpearMatcher.matches("weapons:lance",
+                java.util.List.of("weapons:lance", "x:*")));
+    }
+
+    // ---- Combat IQ & survival ----
+
+    @Test
+    void retotemSpeedIsAveragedPerFight() {
+        arena.active(B).hit(A, B, 5).hit(B, A, 5);
+        arena.sessions.onTotemEquipped(B); // nothing popped yet
+        arena.sessions.onTotemPop(B, A);
+        arena.run(6);
+        arena.sessions.onTotemEquipped(B);
+        arena.run(5).hit(A, B, 5);
+        arena.sessions.onTotemPop(B, A);
+        arena.run(10);
+        arena.sessions.onTotemEquipped(B);
+        arena.run(60).hit(A, B, 2); // long enough to be a valid fight
+        FightRecord.Participant b = finish(B);
+        assertTrue(b.skillCounted);
+        assertEquals(2, b.retotems);
+        assertEquals(8.0, b.avgRetotemTicks);
+        assertEquals(8.0, arena.profiles.get(B).avgRetotemTicks);
+        assertNull(arena.last(A).avgRetotemTicks);
+    }
+
+    @Test
+    void lateTotemIsNotARetotem() {
+        arena.hit(A, B, 5);
+        arena.sessions.onTotemPop(B, A);
+        arena.run(201); // still inside the 25 s combat tag
+        arena.sessions.onTotemEquipped(B);
+        assertEquals(0, finish(B).retotems);
+    }
+
+    @Test
+    void healEfficiencyCountsWasteAndHealingTheEnemy() {
+        arena.sessions.onHeal(A, 1.0); // outside a fight: ignored
+        arena.hit(A, B, 5).hit(B, A, 5);
+        arena.sessions.onHeal(A, 0.95);
+        arena.sessions.onHeal(A, 0.4);
+        arena.sessions.onHealedOther(A, B);
+        arena.sessions.onHealedOther(A, C); // not in this fight
+        FightRecord.Participant a = finish(A);
+        assertEquals(2, a.healsUsed);
+        assertEquals(1, a.wastedHeals);
+        assertEquals(1, a.enemyHeals);
+        assertEquals(0.333, a.healEfficiency);
+        assertEquals(0.333, a.fightStyle.get("heal_efficiency"));
+    }
+
+    @Test
+    void healingAnAllyIsNotAnEnemyHeal() {
+        arena.hit(A, C, 5).hit(B, C, 5);
+        arena.sessions.onHealedOther(A, B);
+        assertEquals(0, finish(A).enemyHeals);
+    }
+
+    @Test
+    void cartBurstIsAnExplosion() {
+        arena.hit(A, B, 6, DamageKind.CART, ItemInfo.EMPTY, 0).hit(A, B, 3, DamageKind.CRYSTAL, ItemInfo.EMPTY, 0);
+        FightRecord.Participant a = finish(A);
+        assertEquals(Map.of("cart_burst", 1, "crystal_burst", 1), a.techniques);
+        assertEquals(6.0, a.cartDamage);
+        assertEquals(1.0, a.fightStyle.get("explosives"));
+        assertEquals(0.667, a.fightStyle.get("cart"));
+    }
+}

@@ -5,6 +5,7 @@ import dev.pvpanalysis.core.cost.CombatCostTracker;
 import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.DisconnectStatus;
+import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.model.WeaponKind;
@@ -14,6 +15,7 @@ import dev.pvpanalysis.core.technique.TechniqueDetector;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,15 +32,13 @@ import java.util.function.Supplier;
  */
 public final class CombatSessionManager {
     private static final long NEVER = Long.MIN_VALUE / 2;
+    /** A shield block this long before the first damage still belongs to the fight. */
+    private static final int OPENER_TICKS = 40;
+    /** A totem put into the offhand later than this is no longer a re-totem. */
+    public static final int RETOTEM_MAX_TICKS = 200;
 
-    /**
-     * One damaging hit between two players.
-     *
-     * @param amount    health + absorption actually removed
-     * @param armorWear armour durability the victim lost to this hit
-     */
-    public record Hit(UUID attacker, UUID victim, double amount, DamageKind kind, ItemInfo weapon,
-                      double fallDistance, int armorWear) {
+    /** Something one player did against another before their fight existed; credited when it starts. */
+    private record Opener(UUID player, UUID opponent, long tick, Consumer<ParticipantState> credit) {
     }
 
     private final Supplier<PvpConfig> config;
@@ -53,6 +53,7 @@ public final class CombatSessionManager {
     /** Only players whose combat tag is running. */
     private final Map<UUID, CombatSession> tagged = new HashMap<>();
     private final Map<UUID, Long> lastActivity = new HashMap<>();
+    private final List<Opener> openers = new ArrayList<>();
     private long now;
 
     /** @param killLogger kills a combat logger (only with killOnCombatLog) and returns the loot that dropped */
@@ -124,15 +125,24 @@ public final class CombatSessionManager {
         v.armorWear += hit.armorWear();
         v.combo = 0;
 
-        boolean maceSmash = hit.weapon().weaponKind() == WeaponKind.MACE
-                && hit.fallDistance() > config.get().techniques.minSlamFallDistance;
+        boolean maceSmash = detector.isSmash(hit.weapon().weaponKind(), hit.fallDistance());
         switch (hit.kind()) {
             case MELEE -> {
                 a.meleeHits++;
+                v.meleeHitsTaken++;
                 a.combo++;
                 a.maxCombo = Math.max(a.maxCombo, a.combo);
                 if (a.combo == 3) a.addTechniques(List.of(Technique.COMBO));
-                if (hit.weapon().weaponKind() == WeaponKind.MACE) a.maceDamage += hit.amount();
+                if (!Double.isNaN(hit.attackCharge())) {
+                    a.chargeSum += Math.max(0, Math.min(1, hit.attackCharge()));
+                    a.chargedHits++;
+                }
+                if (hit.spear()) {
+                    a.spearHits++;
+                    a.spearDamage += hit.amount();
+                } else if (hit.weapon().weaponKind() == WeaponKind.MACE) {
+                    a.maceDamage += hit.amount();
+                }
                 if (maceSmash) a.burstTo.merge(v.uuid, hit.amount(), Double::sum);
             }
             case RANGED -> {
@@ -142,8 +152,9 @@ public final class CombatSessionManager {
                     a.rangedHits++;
                 }
             }
-            case CRYSTAL, ANCHOR -> {
+            case CRYSTAL, ANCHOR, CART -> {
                 a.explosionDamage += hit.amount();
+                if (hit.kind() == DamageKind.CART) a.cartDamage += hit.amount();
                 a.burstTo.merge(v.uuid, hit.amount(), Double::sum);
             }
             case OTHER -> {
@@ -151,7 +162,8 @@ public final class CombatSessionManager {
         }
         // A shield break right before the first damage happened outside the session: credit it now
         if (created && detector.recentlyDisabledShield(a.uuid, v.uuid, now)) a.shieldsDisabled++;
-        a.addTechniques(detector.onHit(a.uuid, v.uuid, now, hit.kind(), hit.weapon(), hit.fallDistance()));
+        if (created) creditOpeners(session, a.uuid, v.uuid);
+        a.addTechniques(detector.onHit(hit, now));
 
         if (created) onStart.accept(session);
     }
@@ -163,19 +175,54 @@ public final class CombatSessionManager {
         a.addTechniques(detector.onCrit(attacker, victim, now));
     }
 
-    /** A hit fully absorbed by a shield: keeps an existing fight alive but never starts one. */
+    /** A hit fully absorbed by a shield, without details on how it was blocked. */
     public void onShieldHit(UUID attacker, UUID victim, boolean disabled, WeaponKind weapon) {
+        onShieldHit(attacker, victim, disabled, weapon, -1, 0);
+    }
+
+    /**
+     * A hit fully absorbed by a shield: keeps an existing fight alive but never starts one. A block just before the
+     * first damage is still credited to the fight.
+     *
+     * @param ticksUsingShield how long the victim had the shield raised; negative when unknown
+     * @param attackerFall     the attacker's fall distance, for blocked mace smashes
+     */
+    public void onShieldHit(UUID attacker, UUID victim, boolean disabled, WeaponKind weapon,
+                            int ticksUsingShield, double attackerFall) {
         onActivity(attacker);
         onActivity(victim); // holding a shield up is using an item
         if (disabled) detector.onShieldDisabled(attacker, victim, now, weapon);
+        boolean parry = !disabled && ticksUsingShield >= 0 && detector.isParry(ticksUsingShield);
+        boolean maceBlock = !disabled && detector.isSmash(weapon, attackerFall);
+        Consumer<ParticipantState> block = d -> {
+            d.shieldBlocks++;
+            if (parry) {
+                d.shieldParries++;
+                d.addTechniques(List.of(Technique.SHIELD_PARRY));
+            }
+            if (maceBlock) d.addTechniques(List.of(Technique.MACE_BLOCK));
+        };
         ParticipantState a = inSessionWith(attacker, victim);
-        if (a == null) return;
+        if (a == null) {
+            openers.add(new Opener(victim, attacker, now, block));
+            return;
+        }
         ParticipantState v = tagged.get(attacker).participants.get(victim);
         a.lastHitTick = v.lastHitTick = now;
         v.lastAttacker = attacker;
         v.notAfk = true;
         a.combo = 0;
         if (disabled) a.shieldsDisabled++;
+        block.accept(v);
+    }
+
+    private void creditOpeners(CombatSession session, UUID a, UUID b) {
+        openers.removeIf(o -> {
+            boolean pair = o.player.equals(a) && o.opponent.equals(b) || o.player.equals(b) && o.opponent.equals(a);
+            if (!pair || now - o.tick > OPENER_TICKS) return false;
+            o.credit.accept(session.participants.get(o.player));
+            return true;
+        });
     }
 
     /** The attacker's state when both players are tagged in the same fight (the victim may have just died). */
@@ -199,6 +246,73 @@ public final class CombatSessionManager {
         p.rangedShots++;
     }
 
+    /** Called every tick while the player glides with an elytra. */
+    public void onGliding(UUID player) {
+        detector.onGliding(player, now);
+    }
+
+    /** Called every tick while the player stands on the ground. */
+    public void onGrounded(UUID player) {
+        detector.onGrounded(player, now);
+    }
+
+    public void onPearlLanded(UUID player) {
+        onActivity(player);
+        detector.onPearlLanded(player, now);
+    }
+
+    public void onJump(UUID player) {
+        onActivity(player);
+        if (!detector.onJump(player, now)) return;
+        ParticipantState p = active(player);
+        if (p != null) p.addTechniques(List.of(Technique.JUMP_RESET));
+    }
+
+    /** Opponents still fighting this player, for checks that need their position. */
+    public Set<UUID> activeOpponents(UUID player) {
+        if (!isInCombat(player)) return Set.of();
+        CombatSession s = tagged.get(player);
+        Set<UUID> result = new HashSet<>(s.opponentsOf(player));
+        result.removeIf(o -> s.participants.get(o).status != ParticipantState.Status.ACTIVE);
+        return result;
+    }
+
+    /** @param distance from the cobweb to the closest active opponent, blocks */
+    public void onCobwebPlaced(UUID player, double distance) {
+        onActivity(player);
+        if (!isInCombat(player) || distance > config.get().techniques.cobwebTrapRadius) return;
+        active(player).addTechniques(List.of(Technique.COBWEB_TRAP));
+    }
+
+    /** A totem is back in the offhand after a pop. */
+    public void onTotemEquipped(UUID player) {
+        ParticipantState p = active(player);
+        if (p == null || p.totemPopTick == ParticipantState.NO_POP) return;
+        long ticks = now - p.totemPopTick;
+        p.totemPopTick = ParticipantState.NO_POP;
+        if (ticks > RETOTEM_MAX_TICKS) return;
+        p.retotems++;
+        p.retotemTicks += ticks;
+    }
+
+    /**
+     * The player healed themselves: ate a golden apple or took instant health.
+     *
+     * @param healthFraction health / max health before the heal
+     */
+    public void onHeal(UUID player, double healthFraction) {
+        ParticipantState p = active(player);
+        if (p == null || p.status != ParticipantState.Status.ACTIVE) return;
+        p.heals++;
+        if (healthFraction > config.get().healWasteHealthFraction) p.wastedHeals++;
+    }
+
+    /** A healing potion thrown by one player healed another; counts only when the two fight each other. */
+    public void onHealedOther(UUID healer, UUID target) {
+        ParticipantState h = inSessionWith(healer, target);
+        if (h != null && tagged.get(healer).opponentsOf(healer).contains(target)) h.enemyHeals++;
+    }
+
     public void onItemUsed(UUID player, String itemId) {
         onActivity(player);
         if (itemId.equals("minecraft:wind_charge")) detector.onWindCharge(player, now);
@@ -212,6 +326,7 @@ public final class CombatSessionManager {
         if (s == null) return;
         ParticipantState p = s.participants.get(player);
         p.totemsPopped++;
+        p.totemPopTick = now;
         p.consumables.merge(CombatCostTracker.TOTEM, 1, Integer::sum);
         ParticipantState by = s.participants.get(creditedAttacker(p, directAttacker));
         if (by != null) by.poppedTotemOf.add(player);
@@ -319,6 +434,7 @@ public final class CombatSessionManager {
 
     /** End of server tick: expire tags and close finished sessions. */
     public void tick(long tick) {
+        openers.removeIf(o -> now - o.tick > OPENER_TICKS);
         for (CombatSession s : List.copyOf(sessions)) {
             for (ParticipantState p : s.participants.values()) {
                 if (p.status == ParticipantState.Status.ACTIVE && expired(p)) {
