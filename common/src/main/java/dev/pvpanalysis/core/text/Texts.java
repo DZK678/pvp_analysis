@@ -2,6 +2,7 @@ package dev.pvpanalysis.core.text;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -45,6 +46,14 @@ public final class Texts {
     private static Msg name(Map<String, Text> names, String key) {
         Text text = names.get(key);
         return text != null ? text.of() : Msg.literal(key.replace('_', ' '));
+    }
+
+    /** Messages separated by commas, each translated on its own; empty text for an empty list. */
+    public static Msg join(List<Msg> parts) {
+        if (parts.isEmpty()) return Msg.literal("");
+        Msg out = parts.get(0);
+        for (int i = 1; i < parts.size(); i++) out = JOINED.of(out, parts.get(i));
+        return out;
     }
 
     // ---- General ----

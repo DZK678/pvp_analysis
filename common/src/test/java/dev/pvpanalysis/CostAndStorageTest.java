@@ -159,6 +159,22 @@ class CostAndStorageTest {
     }
 
     @Test
+    void decayOfANewPlayerStartsAtTheFirstFight() throws Exception {
+        PvpAnalysis core = open();
+        assertNull(core.setConfig("eloDecayEnabled", "true"));
+        fight(core, List.of());
+        assertEquals(millis, core.storage.profile(A).lastDecayAt);
+        // Stopped before the first decay interval: the downtime still counts
+        core.storage.profile(A).elo = 1200;
+        core.storage.save(core.storage.profile(A));
+        core.close();
+        millis += 20 * DAY;
+        core = open();
+        assertEquals(1200 - 6 * 2, core.storage.profile(A).elo, 1e-9, "20 days minus the 14 day delay");
+        core.close();
+    }
+
+    @Test
     void enablingDecayInTheFileWhileStoppedIsNotRetroactive() throws Exception {
         PvpAnalysis core = open();
         fight(core, List.of());

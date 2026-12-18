@@ -158,8 +158,10 @@ public final class PvpCommands {
             List<Msg> mechanics = new ArrayList<>();
             if (p.avgAttackCharge != null) mechanics.add(Texts.MECHANICS_CHARGE.of(pct(p.avgAttackCharge)));
             if (p.avgRetotemTicks != null) mechanics.add(Texts.MECHANICS_RETOTEM.of(num(p.avgRetotemTicks)));
-            if (!mechanics.isEmpty()) line(s, Texts.MECHANICS.of(), join(mechanics));
-            line(s, Texts.STYLE.of(), join(p.style.tags().stream().map(Texts::styleTag).toList()));
+            if (!mechanics.isEmpty()) line(s, Texts.MECHANICS.of(), Texts.join(mechanics));
+            if (!p.style.tags().isEmpty()) {
+                line(s, Texts.STYLE.of(), Texts.join(p.style.tags().stream().map(Texts::styleTag).toList()));
+            }
             line(s, Texts.COEFFICIENTS.of(), lit(p.style.coefficients().entrySet().stream()
                     .filter(e -> e.getValue() >= 0.1)
                     .sorted(Map.Entry.<String, Double>comparingByValue().reversed()).limit(6)
@@ -218,7 +220,7 @@ public final class PvpCommands {
         line(s, Texts.PROGRESS.of(), r.nextTier == null ? Texts.PROGRESS_MAX.of()
                 : Texts.PROGRESS_NEXT.of(num(r.pointsToNextTier), r.nextTier.name()));
         if (!r.strengths.isEmpty()) {
-            line(s, Texts.STRENGTHS.of(), join(r.strengths.stream().map(PvpCommands::labelled).toList()));
+            line(s, Texts.STRENGTHS.of(), Texts.join(r.strengths.stream().map(PvpCommands::labelled).toList()));
         }
         for (PlayerReview.MetricResult m : r.weaknesses) {
             s.sendSuccess(() -> Component.literal("✗ ").withStyle(ChatFormatting.RED)
@@ -395,13 +397,6 @@ public final class PvpCommands {
         return Msg.literal(text);
     }
 
-    /** Messages separated by commas, each translated on its own. */
-    private static Msg join(List<Msg> parts) {
-        Msg out = parts.get(0);
-        for (int i = 1; i < parts.size(); i++) out = Texts.JOINED.of(out, parts.get(i));
-        return out;
-    }
-
     private static double avg(List<FightSample> samples, ToDoubleFunction<FightSample> f) {
         return samples.stream().mapToDouble(f).average().orElse(0);
     }
@@ -412,7 +407,7 @@ public final class PvpCommands {
     }
 
     private static Msg techniques(Map<String, Integer> map) {
-        return join(mostFrequent(map).map(e -> Texts.TECHNIQUE_COUNT.of(Texts.technique(e.getKey()), e.getValue()))
+        return Texts.join(mostFrequent(map).map(e -> Texts.TECHNIQUE_COUNT.of(Texts.technique(e.getKey()), e.getValue()))
                 .toList());
     }
 

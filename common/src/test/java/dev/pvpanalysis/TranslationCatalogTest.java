@@ -86,6 +86,14 @@ class TranslationCatalogTest {
     }
 
     @Test
+    void joinSeparatesWithCommasAndAcceptsAnEmptyList() {
+        assertEquals("Mobile, Technical, x", Texts.join(List.of(Texts.styleTag("mobile"),
+                Texts.styleTag("technical"), Msg.literal("x"))).english());
+        assertEquals("Mobile", Texts.join(List.of(Texts.styleTag("mobile"))).english());
+        assertEquals("", Texts.join(List.of()).english());
+    }
+
+    @Test
     void messagesFormatTheirFallback() {
         Msg msg = Texts.ADVICE_MECHANICS.of(Msg.literal("40%"), Msg.literal("70%"),
                 Texts.ADVICE_MECHANICS_CRITS.of("20%"));
