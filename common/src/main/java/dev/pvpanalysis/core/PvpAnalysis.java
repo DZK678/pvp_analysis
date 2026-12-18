@@ -100,9 +100,15 @@ public final class PvpAnalysis {
 
     private void onFightEnd(CombatSession session) {
         PvpConfig c = config.get();
-        FightRecord record = processor.process(session, c, clock.getAsLong());
+        long now = clock.getAsLong();
+        FightRecord record = processor.process(session, c, now);
         storage.append(record);
-        for (FightRecord.Participant p : record.participants) storage.save(storage.profile(p.uuid));
+        for (FightRecord.Participant p : record.participants) {
+            PlayerProfile profile = storage.profile(p.uuid);
+            // A new player: start counting now rather than at the next decay interval
+            if (c.eloDecayEnabled && profile.lastDecayAt == 0) profile.lastDecayAt = now;
+            storage.save(profile);
+        }
         if (record.valid) webhook.sendFight(record);
         if (c.silentTracking) return;
         for (FightRecord.Participant p : record.participants) {
