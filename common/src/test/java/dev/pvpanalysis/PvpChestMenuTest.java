@@ -73,6 +73,12 @@ class PvpChestMenuTest {
         assertTrue(name(tier).startsWith("Tier "), name(tier));
         assertTrue(c.getItem(DossierChestLayout.STYLE).is(Items.NAME_TAG));
 
+        for (int i = 0; i < c.getContainerSize(); i++) {
+            ItemStack stack = c.getItem(i);
+            if (!stack.has(DataComponents.CUSTOM_NAME)) continue;
+            assertFalse((name(stack) + lore(stack)).contains("_"), "raw key in slot " + i + ": " + lore(stack));
+        }
+
         int filled = 0;
         for (int i = 0; i < DossierChestLayout.PROGRESS_SLOTS; i++) {
             ItemStack pane = c.getItem(DossierChestLayout.PROGRESS_FROM + i);
@@ -92,7 +98,7 @@ class PvpChestMenuTest {
         assertTrue(c.getItem(28).is(Items.TOTEM_OF_UNDYING));
         assertTrue(lore(c.getItem(29)).get(0).startsWith("N/A"), "heals not measured");
         assertTrue(c.getItem(30).is(Items.MACE));
-        assertTrue(lore(c.getItem(30)).contains("stun_slam ×3, pearl_mace ×1"));
+        assertTrue(lore(c.getItem(30)).containsAll(List.of("Stun Slam ×3", "Pearl Mace ×1")));
         assertTrue(c.getItem(31).is(Items.TRIDENT));
 
         assertTrue(c.getItem(DossierChestLayout.STRENGTHS).is(Items.EMERALD));

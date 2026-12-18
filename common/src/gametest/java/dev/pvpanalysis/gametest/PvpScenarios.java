@@ -445,6 +445,41 @@ public final class PvpScenarios {
         });
     }
 
+    /** Another mod throwing out of a swing or a right click must not leave the player marked as busy. */
+    public static void interruptedActions(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        h.runAtTickTime(READY, () -> {
+            // Missing arguments make vanilla fail inside both methods
+            throwsNpe(h, () -> a.attack(null));
+            throwsNpe(h, () -> a.gameMode.useItemOn(a, a.level(), ItemStack.EMPTY, InteractionHand.MAIN_HAND, null));
+        });
+        h.runAtTickTime(READY + 2, () -> {
+            b.hurt(b.damageSources().badRespawnPointExplosion(b.position()), 1);
+            h.assertFalse(CombatHooks.core().sessions.isInCombat(b.getUUID()), "nobody is using an anchor");
+            b.invulnerableTime = 0;
+            b.hurt(b.damageSources().playerAttack(a), 100);
+            h.assertTrue(b.isDeadOrDying(), "b should be dead");
+        });
+        h.runAtTickTime(READY + 5, () -> {
+            FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
+            equal(h, "melee hits", 1, pa.meleeHits);
+            equal(h, "no charge outside a swing", null, pa.avgAttackCharge);
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    private static void throwsNpe(GameTestHelper h, Runnable action) {
+        try {
+            action.run();
+        } catch (NullPointerException expected) {
+            return;
+        }
+        h.fail("the call should have failed");
+    }
+
     private static void heal(ServerPlayer p) {
         p.setHealth(p.getMaxHealth());
     }

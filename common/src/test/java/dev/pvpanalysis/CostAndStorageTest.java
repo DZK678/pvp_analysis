@@ -13,10 +13,13 @@ import dev.pvpanalysis.core.cost.LossReport;
 import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.ItemInfo;
+import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
@@ -26,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static dev.pvpanalysis.Arena.A;
@@ -38,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CostAndStorageTest {
     private static final long DAY = 86_400_000L;
+    private static final long DECAY_TICKS = 20 * 60 * 10;
 
     @TempDir
     Path dir;
@@ -123,6 +128,131 @@ class CostAndStorageTest {
         assertNull(core.storage.profile(A));
         assertTrue(Files.exists(dir.resolve("data/players/" + A + ".json.corrupt")));
         assertNotNull(core.storage.lastFight(B).get());
+        core.close();
+    }
+
+    @Test
+    void profileThatCannotBeRenamedDoesNotStopTheServer() throws Exception {
+        PvpAnalysis core = open();
+        fight(core, List.of());
+        core.close();
+        Files.writeString(dir.resolve("data/players/" + A + ".json"), "{broken");
+        // A non-empty directory in the way makes the rename fail
+        Files.createDirectories(dir.resolve("data/players/" + A + ".json.corrupt/x"));
+        core = open();
+        assertNull(core.storage.profile(A));
+        assertNotNull(core.storage.profile(B), "the other profiles are loaded");
+        core.close();
+    }
+
+    @Test
+    void enablingDecayIsNotRetroactive() throws Exception {
+        PvpAnalysis core = open();
+        fight(core, List.of());
+        core.storage.profile(A).elo = 1200;
+        millis += 100 * DAY;
+        assertNull(core.setConfig("eloDecayEnabled", "true"));
+        millis += DAY;
+        core.tick(DECAY_TICKS);
+        assertEquals(1198, core.storage.profile(A).elo, 1e-9, "one day at 2 per day");
+        core.close();
+    }
+
+    @Test
+    void enablingDecayInTheFileWhileStoppedIsNotRetroactive() throws Exception {
+        PvpAnalysis core = open();
+        fight(core, List.of());
+        core.storage.profile(A).elo = 1200;
+        core.storage.save(core.storage.profile(A));
+        core.close();
+        millis += 100 * DAY;
+        Path file = dir.resolve("config.json");
+        Files.writeString(file, Files.readString(file).replace("\"eloDecayEnabled\": false", "\"eloDecayEnabled\": true"));
+        core = open();
+        assertTrue(core.config.get().eloDecayEnabled);
+        assertEquals(1200, core.storage.profile(A).elo, 1e-9);
+        core.close();
+        // The start of the decay is remembered: from here on downtime counts
+        millis += 5 * DAY;
+        core = open();
+        assertEquals(1190, core.storage.profile(A).elo, 1e-9);
+        core.close();
+    }
+
+    @Test
+    void firstTickDoesNotRepeatTheDecayOfTheStart() throws Exception {
+        PvpAnalysis core = open();
+        fight(core, List.of());
+        core.setConfig("eloDecayEnabled", "true");
+        core.storage.profile(A).elo = 1200;
+        millis += 100 * DAY;
+        core.tick(0);
+        assertEquals(1200, core.storage.profile(A).elo, 1e-9);
+        core.tick(DECAY_TICKS);
+        assertEquals(1200 - 86 * 2, core.storage.profile(A).elo, 1e-9);
+        core.close();
+    }
+
+    @Test
+    void historyReadSeesTheWritesQueuedBeforeIt() throws Exception {
+        PvpAnalysis core = open();
+        for (int i = 0; i < 20; i++) {
+            fight(core, List.of());
+            FightRecord last = core.storage.lastFight(B).get(10, TimeUnit.SECONDS);
+            assertEquals(millis, last.timestamp);
+            millis += DAY;
+        }
+        core.close();
+    }
+
+    @Test
+    void profilesAreSavedWhileAHistoryReadIsStuck() throws Exception {
+        Path history = dir.resolve("data/fights_history.jsonl");
+        PvpAnalysis core = open();
+        // Opening a pipe blocks until the other end is opened
+        Assumptions.assumeTrue(mkfifo(history), "needs mkfifo");
+        CompletableFuture<List<FightRecord>> stuck = core.storage.fightsSince(A, 1);
+        try {
+            core.storage.save(core.storage.getOrCreate(A, "Alice", 1000));
+            Path saved = dir.resolve("data/players/" + A + ".json");
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!Files.exists(saved) && System.nanoTime() < deadline) Thread.sleep(10);
+            assertTrue(Files.exists(saved), "the profile is written");
+            assertFalse(stuck.isDone());
+        } finally {
+            Files.newOutputStream(history).close();
+        }
+        assertEquals(List.of(), stuck.get(10, TimeUnit.SECONDS));
+        core.close();
+    }
+
+    private static boolean mkfifo(Path file) throws InterruptedException {
+        try {
+            return new ProcessBuilder("mkfifo", file.toString()).start().waitFor() == 0;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    @Test
+    void profilesCarryASchemaVersion() throws Exception {
+        PvpAnalysis core = open();
+        fight(core, List.of());
+        core.close();
+        Path file = dir.resolve("data/players/" + A + ".json");
+        JsonObject json = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        assertEquals(1, json.get("schema_version").getAsInt());
+
+        // A file from before the field existed; its decay marker was not reliable
+        json.remove("schema_version");
+        json.addProperty("last_decay_at", 5L);
+        Files.writeString(file, json.toString());
+        core = open();
+        PlayerProfile old = core.storage.profile(A);
+        assertEquals("Alice", old.name);
+        assertEquals(1, old.wins);
+        assertEquals(1, old.schemaVersion);
+        assertEquals(0, old.lastDecayAt);
         core.close();
     }
 

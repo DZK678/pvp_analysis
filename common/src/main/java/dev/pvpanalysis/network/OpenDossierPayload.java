@@ -19,8 +19,9 @@ import java.util.function.Function;
  * announced the channel, so vanilla clients never see it.
  */
 public record OpenDossierPayload(DossierView view) implements CustomPacketPayload {
+    /** A change of the format needs a new id: clients with another version then get the chest menu, not a kick. */
     public static final Type<OpenDossierPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "open_dossier"));
+            new Type<>(ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "open_dossier_v2"));
     public static final StreamCodec<FriendlyByteBuf, OpenDossierPayload> CODEC =
             StreamCodec.of((buf, payload) -> write(buf, payload.view), buf -> new OpenDossierPayload(read(buf)));
 
@@ -54,14 +55,14 @@ public record OpenDossierPayload(DossierView view) implements CustomPacketPayloa
         buf.writeVarInt(v.losses());
         buf.writeVarInt(v.draws());
         buf.writeDouble(v.targetScore());
-        list(buf, v.styleTags(), OpenDossierPayload::text);
+        list(buf, v.styleTags(), OpenDossierPayload::msg);
         list(buf, v.metrics(), (b, m) -> {
             text(b, m.key());
             msg(b, m.label());
             b.writeBoolean(m.value() != null);
             if (m.value() != null) msg(b, m.value());
             nullableDouble(b, m.score());
-            nullableText(b, m.detail());
+            list(b, m.details(), OpenDossierPayload::msg);
         });
         list(buf, v.strengths(), OpenDossierPayload::insight);
         list(buf, v.weaknesses(), OpenDossierPayload::insight);
@@ -73,9 +74,9 @@ public record OpenDossierPayload(DossierView view) implements CustomPacketPayloa
                 buf.readBoolean() ? buf.readVarInt() : null, nullableText(buf), text(buf), buf.readDouble(),
                 nullableDouble(buf), buf.readDouble(), buf.readDouble(), buf.readDouble(),
                 buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readDouble(),
-                list(buf, OpenDossierPayload::text),
+                list(buf, OpenDossierPayload::msg),
                 list(buf, b -> new DossierView.Metric(text(b), msg(b), b.readBoolean() ? msg(b) : null,
-                        nullableDouble(b), nullableText(b))),
+                        nullableDouble(b), list(b, OpenDossierPayload::msg))),
                 list(buf, OpenDossierPayload::insight), list(buf, OpenDossierPayload::insight),
                 list(buf, OpenDossierPayload::msg));
     }
@@ -96,9 +97,10 @@ public record OpenDossierPayload(DossierView view) implements CustomPacketPayloa
         msg(buf, m, 0);
     }
 
-    /** Key, English fallback and arguments; too deep or too many arguments is sent as English text. */
+    /** Key, English fallback and arguments; too deep or too many arguments is sent as English text.
+     * The last level is always plain text, so the reader never meets a level it refuses. */
     private static void msg(FriendlyByteBuf buf, Msg m, int depth) {
-        if (depth >= MAX_DEPTH || m.args().size() > MAX_ARGS) m = Msg.literal(m.english());
+        if (depth >= MAX_DEPTH - 1 || m.args().size() > MAX_ARGS) m = Msg.literal(m.english());
         text(buf, m.key());
         text(buf, m.fallback());
         buf.writeVarInt(m.args().size());

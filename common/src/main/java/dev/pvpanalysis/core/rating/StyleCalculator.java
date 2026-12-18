@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 /** Turns raw fight counters into style coefficients and tags. */
 public final class StyleCalculator {
@@ -35,7 +36,15 @@ public final class StyleCalculator {
             new Tag("attack_discipline", 0.7, "cooldown_disciplined"),
             new Tag("jump_reset", 0.5, "jump_resetter"));
 
+    /** The tag of a player no other tag fits. */
+    private static final String BALANCED = "balanced";
+
     private StyleCalculator() {
+    }
+
+    /** Every tag a profile can have. */
+    public static List<String> allTags() {
+        return Stream.concat(TAGS.stream().map(Tag::tag), Stream.of(BALANCED)).toList();
     }
 
     public static Map<String, Double> fightStyle(ParticipantState p, double durationSeconds) {
@@ -93,7 +102,7 @@ public final class StyleCalculator {
         for (Tag t : TAGS) {
             if (sum.getOrDefault(t.coefficient(), 0.0) >= t.threshold()) tags.add(t.tag());
         }
-        if (tags.isEmpty()) tags.add("balanced");
+        if (tags.isEmpty()) tags.add(BALANCED);
         return new CombatStyleProfile(sum, tags);
     }
 

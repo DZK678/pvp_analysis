@@ -7,6 +7,7 @@ import dev.pvpanalysis.core.review.DossierView;
 import dev.pvpanalysis.core.text.Texts;
 import dev.pvpanalysis.mc.Chat;
 import dev.pvpanalysis.mc.CombatHooks;
+import dev.pvpanalysis.mc.Cooldown;
 import dev.pvpanalysis.network.DossierNetwork;
 import dev.pvpanalysis.network.OpenDossierPayload;
 import net.minecraft.ChatFormatting;
@@ -16,16 +17,14 @@ import net.minecraft.world.Container;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.item.component.ResolvableProfile;
 
-import java.util.Map;
 import java.util.Optional;
-import java.util.WeakHashMap;
 
 /** Opens the dossier: the custom screen for clients with the mod, the chest menu for everyone else. */
 public final class DossierMenus {
     public enum Shown { SCREEN, CHEST }
 
     private static final long REQUEST_COOLDOWN_MILLIS = 1000;
-    private static final Map<ServerPlayer, Long> lastRequest = new WeakHashMap<>();
+    private static final Cooldown<ServerPlayer> REQUESTS = new Cooldown<>(REQUEST_COOLDOWN_MILLIS);
 
     private DossierMenus() {
     }
@@ -48,9 +47,7 @@ public final class DossierMenus {
     public static void handleRequest(ServerPlayer player) {
         PvpAnalysis core = CombatHooks.core();
         if (core == null || !player.hasPermissions(core.config.get().commandPermissionLevel)) return;
-        long now = System.currentTimeMillis();
-        Long previous = lastRequest.put(player, now);
-        if (previous != null && now - previous < REQUEST_COOLDOWN_MILLIS) return;
+        if (!REQUESTS.tryUse(player, System.currentTimeMillis())) return;
         PlayerProfile profile = core.storage.profile(player.getUUID());
         if (profile == null) {
             player.sendSystemMessage(Chat.of(Texts.NO_DATA.of()).withStyle(ChatFormatting.RED));

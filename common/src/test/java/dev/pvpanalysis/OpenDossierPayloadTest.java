@@ -33,6 +33,7 @@ class OpenDossierPayloadTest {
         for (int i = 0; i < fights; i++) {
             FightSample s = new FightSample();
             s.damageRatio = s.mechanics = s.efficiency = s.consistency = level;
+            s.style.putAll(java.util.Map.of("mace", 0.9, "crit", 0.8, "spear", 0.7));
             s.critRate = 0.5;
             s.maxCombo = 4;
             s.avgAttackCharge = 0.8;
@@ -91,7 +92,10 @@ class OpenDossierPayloadTest {
         assertTrue(v.tierProgress() >= 0 && v.tierProgress() <= 1);
         DossierView.Metric mace = metric(v, "mace_techniques");
         assertEquals("4", mace.value().english());
-        assertEquals("stun_slam ×3, pearl_mace ×1", mace.detail());
+        assertEquals(List.of("Stun Slam ×3", "Pearl Mace ×1"), mace.details().stream().map(Msg::english).toList());
+        assertEquals(Texts.technique("stun_slam"), mace.details().get(0).args().get(0), "translated on the client");
+        assertFalse(v.styleTags().isEmpty());
+        assertTrue(v.styleTags().stream().allMatch(t -> t.key().startsWith("style.pvp_analysis.")));
         assertEquals("2", metric(v, "shield_parries").value().english());
         assertEquals("12.0 ticks", metric(v, "retotem").value().english());
         assertEquals("metric.pvp_analysis.retotem", metric(v, "retotem").label().key());
@@ -131,14 +135,28 @@ class OpenDossierPayloadTest {
         DossierView v = view(profile(c, 12, 0.6));
         Msg nested = Texts.ADVICE_MECHANICS.of(Msg.literal("40%"), Msg.literal("70%"),
                 Texts.ADVICE_MECHANICS_COMBO.of("2.5"));
-        DossierView withTip = new DossierView(v.uuid(), v.name(), v.tier(), v.provisionalTier(), v.fightsToRank(),
-                v.nextTier(), v.targetTier(), v.tierProgress(), v.pointsToNextTier(), v.skill(), v.elo(),
-                v.peakElo(), v.validFights(), v.wins(), v.losses(), v.draws(), v.targetScore(), v.styleTags(),
-                v.metrics(), v.strengths(), v.weaknesses(), List.of(nested));
-        Msg decoded = roundTrip(withTip).recommendations().get(0);
+        Msg decoded = roundTrip(withTip(v, nested)).recommendations().get(0);
         assertEquals(nested, decoded);
         assertEquals("pvp_analysis.advice.mechanics", decoded.key());
         assertEquals(nested.english(), decoded.english());
+    }
+
+    @Test
+    void textNestedTooDeepIsSentAsEnglish() {
+        DossierView v = view(profile(c, 12, 0.6));
+        for (int levels = 1; levels <= 10; levels++) {
+            Msg deep = Texts.TICKS.of(1);
+            for (int i = 1; i < levels; i++) deep = Texts.LABELLED.of(deep, i);
+            Msg decoded = roundTrip(withTip(v, deep)).recommendations().get(0);
+            assertEquals(deep.english(), decoded.english(), levels + " levels");
+        }
+    }
+
+    private static DossierView withTip(DossierView v, Msg tip) {
+        return new DossierView(v.uuid(), v.name(), v.tier(), v.provisionalTier(), v.fightsToRank(),
+                v.nextTier(), v.targetTier(), v.tierProgress(), v.pointsToNextTier(), v.skill(), v.elo(),
+                v.peakElo(), v.validFights(), v.wins(), v.losses(), v.draws(), v.targetScore(), v.styleTags(),
+                v.metrics(), v.strengths(), v.weaknesses(), List.of(tip));
     }
 
     private static DossierView.Metric metric(DossierView v, String key) {

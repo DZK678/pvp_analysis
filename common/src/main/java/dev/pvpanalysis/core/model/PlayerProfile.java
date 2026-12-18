@@ -8,6 +8,10 @@ import java.util.UUID;
 
 /** Persistent per-player data (players/&lt;uuid&gt;.json). */
 public final class PlayerProfile {
+    public static final int SCHEMA_VERSION = 1;
+
+    /** Format of the file; 0 when read from a file written before the field existed. */
+    public int schemaVersion;
     public UUID uuid;
     public String name;
     public double elo;
@@ -21,6 +25,7 @@ public final class PlayerProfile {
     public int draws;
     public int combatLogs;
     public long lastFightAt;
+    /** Elo decay is applied up to this time; 0 while decay is off. */
     public long lastDecayAt;
     /** Oldest first. */
     public List<FightSample> samples = new ArrayList<>();
@@ -36,6 +41,7 @@ public final class PlayerProfile {
     }
 
     public PlayerProfile(UUID uuid, String name, double elo) {
+        this.schemaVersion = SCHEMA_VERSION;
         this.uuid = uuid;
         this.name = name;
         this.elo = elo;

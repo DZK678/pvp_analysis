@@ -73,7 +73,7 @@ public final class DossierChestLayout {
                         + v.draws() + "D"))));
         c.setItem(STYLE, named(new ItemStack(Items.NAME_TAG), text("Combat style", ChatFormatting.AQUA),
                 v.styleTags().isEmpty() ? List.of(gray("No data yet"))
-                        : v.styleTags().stream().<Component>map(t -> text("• " + t, ChatFormatting.WHITE)).toList()));
+                        : v.styleTags().stream().<Component>map(t -> text("• " + t.english(), ChatFormatting.WHITE)).toList()));
         progress(c, v);
         for (DossierView.Metric m : v.metrics()) {
             Integer slot = METRIC_SLOTS.get(m.key());
@@ -134,7 +134,7 @@ public final class DossierChestLayout {
                 lore.add(line("Score: ", Math.round(m.score() * 100) + " / 100 (" + v.targetTier() + " needs "
                         + Math.round(v.targetScore() * 100) + ")"));
             }
-            if (m.detail() != null) for (String l : wrap(m.detail())) lore.add(gray(l));
+            for (Msg detail : m.details()) lore.add(gray(detail.english()));
         }
         if (m.key().equals("defense")) {
             v.metrics().stream().filter(o -> o.key().equals("shield_parries") && o.measured()).findFirst()
@@ -187,7 +187,7 @@ public final class DossierChestLayout {
     }
 
     static String bar(double progress) {
-        int filled = (int) Math.round(progress * 10);
+        int filled = (int) Math.round(Math.clamp(progress, 0.0, 1.0) * 10);
         return "■".repeat(filled) + "□".repeat(10 - filled);
     }
 
