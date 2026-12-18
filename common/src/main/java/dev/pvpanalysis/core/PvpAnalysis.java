@@ -72,7 +72,8 @@ public final class PvpAnalysis {
 
     public void tick(long tick) {
         sessions.tick(tick);
-        if (tick % DECAY_INTERVAL_TICKS == 0) applyDecay();
+        // The constructor has just done tick 0
+        if (tick > 0 && tick % DECAY_INTERVAL_TICKS == 0) applyDecay();
     }
 
     public void close() {
@@ -84,6 +85,7 @@ public final class PvpAnalysis {
     public String setConfig(String key, String value) {
         String error = config.set(key, value);
         if (error == null && key.startsWith("skill")) recomputeAll();
+        if (error == null && key.equals("eloDecayEnabled")) applyDecay();
         return error;
     }
 
@@ -113,17 +115,23 @@ public final class PvpAnalysis {
         return String.format(java.util.Locale.ROOT, "%+.1f", v);
     }
 
+    /**
+     * {@code lastDecayAt} is 0 while decay is off. The first run with decay on only sets it, so enabling decay (with
+     * the command or in the file of a stopped server) is never retroactive.
+     */
     private void applyDecay() {
         PvpConfig c = config.get();
         long now = clock.getAsLong();
         for (PlayerProfile p : storage.profiles()) {
-            long inactiveFrom = p.lastFightAt + c.eloDecayAfterDays * DAY;
-            long from = Math.max(inactiveFrom, p.lastDecayAt);
-            if (!c.eloDecayEnabled) {
-                // Keep the marker fresh so enabling decay later is not retroactive
-                p.lastDecayAt = now;
+            if (!c.eloDecayEnabled || p.lastDecayAt == 0) {
+                long marker = c.eloDecayEnabled ? now : 0;
+                if (p.lastDecayAt != marker) {
+                    p.lastDecayAt = marker;
+                    storage.save(p);
+                }
                 continue;
             }
+            long from = Math.max(p.lastFightAt + c.eloDecayAfterDays * DAY, p.lastDecayAt);
             if (p.lastFightAt == 0 || now <= from) continue;
             double decayed = SoftEloCalculator.decay(p.elo, (double) (now - from) / DAY, c);
             p.lastDecayAt = now;

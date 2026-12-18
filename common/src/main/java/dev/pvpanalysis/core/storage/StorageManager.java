@@ -26,8 +26,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
- * players/&lt;uuid&gt;.json + fights_history.jsonl. Profiles live in memory (server thread); all disk work runs
- * in order on one background thread.
+ * players/&lt;uuid&gt;.json + fights_history.jsonl. Profiles live in memory (server thread). Writes run
+ * in order on one background thread and history reads on another, so a long read never delays saving; a read first
+ * waits for the writes queued before it.
  */
 public final class StorageManager {
     /** Compact snake_case JSON shared by files and webhooks. */
@@ -35,20 +36,27 @@ public final class StorageManager {
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).disableHtmlEscaping().create();
     private static final Gson PRETTY = GSON.newBuilder().setPrettyPrinting().create();
 
+    private static final String TIMESTAMP = "\"timestamp\":";
+
     private final Path playersDir;
     private final Path historyFile;
     private final Path dossiersDir;
     private final Map<UUID, PlayerProfile> profiles = new HashMap<>();
-    private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "pvp-analysis-io");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService writeExecutor = thread("pvp-analysis-write");
+    private final ExecutorService readExecutor = thread("pvp-analysis-read");
 
     public StorageManager(Path root) {
         this.playersDir = root.resolve("players");
         this.historyFile = root.resolve("fights_history.jsonl");
         this.dossiersDir = root.resolve("dossiers");
+    }
+
+    private static ExecutorService thread(String name) {
+        return Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            return t;
+        });
     }
 
     /** Loads all profiles. Unreadable files are renamed to *.corrupt instead of being overwritten later. */
@@ -64,11 +72,25 @@ public final class StorageManager {
                 if (p == null || p.uuid == null || p.name == null || p.samples == null) {
                     throw new IllegalArgumentException("incomplete profile");
                 }
+                migrate(p);
                 profiles.put(p.uuid, p);
             } catch (IOException | RuntimeException e) {
                 Constants.LOG.error("Corrupt profile {}: {}", f, e.getMessage());
-                Files.move(f, f.resolveSibling(f.getFileName() + ".corrupt"), StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(f, f.resolveSibling(f.getFileName() + ".corrupt"), StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException moveError) {
+                    Constants.LOG.error("Corrupt profile {} could not be renamed", f, moveError);
+                }
             }
+        }
+    }
+
+    /** Brings a profile from an older file format up to date. */
+    private static void migrate(PlayerProfile p) {
+        if (p.schemaVersion < 1) {
+            // Before the version field the marker was not saved reliably; decay starts counting from now
+            p.lastDecayAt = 0;
+            p.schemaVersion = 1;
         }
     }
 
@@ -125,21 +147,41 @@ public final class StorageManager {
 
     private CompletableFuture<List<FightRecord>> query(UUID player, long since, int limit) {
         String needle = player.toString();
+        CompletableFuture<Void> written = CompletableFuture.runAsync(() -> { }, writeExecutor);
         return CompletableFuture.supplyAsync(() -> {
+            written.join();
             List<FightRecord> result = new ArrayList<>();
             try {
                 ReverseLines.read(historyFile, line -> {
+                    // Most lines are other players' fights: skip them without parsing. An unknown or too old
+                    // timestamp still goes through the full parse, which decides whether to stop
+                    if (!line.contains(needle) && (since <= 0 || timestampOf(line) >= since)) return true;
                     FightRecord r = parse(line);
                     if (r == null) return true;
                     if (r.timestamp < since) return false;
-                    if (line.contains(needle) && r.participant(player) != null) result.add(r);
+                    if (r.participant(player) != null) result.add(r);
                     return result.size() < limit;
                 });
             } catch (IOException e) {
                 throw new java.io.UncheckedIOException(e);
             }
             return result;
-        }, io);
+        }, readExecutor);
+    }
+
+    /** The fight's timestamp without parsing the line, or -1 when it is missing or cut off. */
+    static long timestampOf(String line) {
+        int start = line.indexOf(TIMESTAMP);
+        if (start < 0) return -1;
+        start += TIMESTAMP.length();
+        int end = start;
+        while (end < line.length() && Character.isDigit(line.charAt(end))) end++;
+        if (end == line.length() || line.charAt(end) != ',' && line.charAt(end) != '}') return -1;
+        try {
+            return Long.parseLong(line, start, end, 10);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private static FightRecord parse(String line) {
@@ -156,7 +198,7 @@ public final class StorageManager {
     }
 
     private void submit(IoTask task) {
-        io.execute(() -> {
+        writeExecutor.execute(() -> {
             try {
                 task.run();
             } catch (IOException e) {
@@ -165,11 +207,16 @@ public final class StorageManager {
         });
     }
 
-    /** Waits for queued writes. */
+    /** Waits for queued reads, which may still write a dossier, and then for queued writes. */
     public void close() {
-        io.shutdown();
+        stop(readExecutor, 10, "PvP history reads did not finish");
+        stop(writeExecutor, 30, "PvP data was not fully written");
+    }
+
+    private static void stop(ExecutorService executor, int seconds, String failure) {
+        executor.shutdown();
         try {
-            if (!io.awaitTermination(30, TimeUnit.SECONDS)) Constants.LOG.error("PvP data was not fully written");
+            if (!executor.awaitTermination(seconds, TimeUnit.SECONDS)) Constants.LOG.error(failure);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
