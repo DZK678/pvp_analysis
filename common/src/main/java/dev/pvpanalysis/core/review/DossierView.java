@@ -15,7 +15,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
  * Everything the dossier menus show for one player, already formatted, so the client screen and the server chest
@@ -48,7 +47,7 @@ public record DossierView(
         int losses,
         int draws,
         double targetScore,
-        List<String> styleTags,
+        List<Msg> styleTags,
         List<Metric> metrics,
         List<Insight> strengths,
         List<Insight> weaknesses,
@@ -66,9 +65,9 @@ public record DossierView(
      * @param label  translatable label
      * @param value  formatted value; null when no fight measured it
      * @param score  0..1, comparable with {@link DossierView#targetScore}; null when not scored
-     * @param detail extra text such as per-technique counts; null when there is none
+     * @param details extra lines such as per-technique counts; empty when there are none
      */
-    public record Metric(String key, Msg label, Msg value, Double score, String detail) {
+    public record Metric(String key, Msg label, Msg value, Double score, List<Msg> details) {
         public boolean measured() {
             return value != null;
         }
@@ -91,7 +90,7 @@ public record DossierView(
                 r.nextTier == null ? null : r.nextTier.name(), r.targetTier.name(), round3(progress),
                 r.pointsToNextTier, round(p.skill), round(p.elo), round(p.peakElo),
                 p.validFights, p.wins, p.losses, p.draws, r.targetTier.threshold(c) / 1000.0,
-                List.copyOf(p.style.tags()), metrics(p, c),
+                p.style.tags().stream().map(Texts::styleTag).toList(), metrics(p, c),
                 r.strengths.stream().map(DossierView::insight).toList(),
                 r.weaknesses.stream().map(DossierView::insight).toList(),
                 List.copyOf(r.advice));
@@ -110,12 +109,12 @@ public record DossierView(
         out.add(review(ReviewMetric.ATTACK_CHARGE, window));
         Double crits = FightProcessor.weightedMean(window, f -> f.critRate, f -> 1);
         out.add(new Metric("crit_rate", Texts.METRIC_CRIT_RATE.of(), crits == null ? null : Msg.literal(pct(crits)),
-                crits == null ? null : clamp(crits), null));
+                crits == null ? null : clamp(crits), List.of()));
         out.add(review(ReviewMetric.DEFENSE, window));
         int parries = p.techniqueTotals.getOrDefault("shield_parry", 0);
         out.add(new Metric("shield_parries", Texts.METRIC_SHIELD_PARRIES.of(),
                 parries == 0 ? null : Msg.literal(String.valueOf(parries)),
-                null, null));
+                null, List.of()));
         out.add(review(ReviewMetric.RETOTEM, window));
         out.add(review(ReviewMetric.HEAL_EFFICIENCY, window));
         out.add(review(ReviewMetric.MECHANICS, window));
@@ -127,18 +126,18 @@ public record DossierView(
 
     private static Metric review(ReviewMetric m, List<FightSample> window) {
         Double value = m.value(window);
-        if (value == null) return new Metric(m.key, m.label.of(), null, null, null);
+        if (value == null) return new Metric(m.key, m.label.of(), null, null, List.of());
         return new Metric(m.key, m.label.of(), PlayerReviewAnalyzer.format(value, m.unit), round3(m.score(value)),
-                null);
+                List.of());
     }
 
     private static Metric techniques(String key, Text label, List<String> names, Map<String, Integer> totals) {
         int sum = names.stream().mapToInt(n -> totals.getOrDefault(n, 0)).sum();
-        if (sum == 0) return new Metric(key, label.of(), null, null, null);
-        String detail = names.stream().filter(n -> totals.getOrDefault(n, 0) > 0)
+        if (sum == 0) return new Metric(key, label.of(), null, null, List.of());
+        List<Msg> details = names.stream().filter(n -> totals.getOrDefault(n, 0) > 0)
                 .sorted(Comparator.comparingInt((String n) -> totals.get(n)).reversed())
-                .map(n -> n + " ×" + totals.get(n)).collect(Collectors.joining(", "));
-        return new Metric(key, label.of(), Msg.literal(String.valueOf(sum)), null, detail);
+                .map(n -> Texts.TECHNIQUE_COUNT.of(Texts.technique(n), totals.get(n))).toList();
+        return new Metric(key, label.of(), Msg.literal(String.valueOf(sum)), null, details);
     }
 
     private static String pct(double v) {

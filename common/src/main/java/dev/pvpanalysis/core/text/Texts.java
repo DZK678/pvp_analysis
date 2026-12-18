@@ -1,5 +1,9 @@
 package dev.pvpanalysis.core.text;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * Every translatable server message. The English text here is the fallback a vanilla client shows and must equal
  * the value in {@code en_us.json}; {@code uk_ua.json} needs the same key with the same number of {@code %s}.
@@ -16,6 +20,31 @@ public final class Texts {
 
     private static Text t(String key, String english) {
         return new Text("pvp_analysis." + key, english);
+    }
+
+    /** Texts by their stable snake_case key, from key and English pairs. */
+    private static Map<String, Text> named(String kind, String... keysAndEnglish) {
+        Map<String, Text> out = new LinkedHashMap<>();
+        for (int i = 0; i < keysAndEnglish.length; i += 2) {
+            out.put(keysAndEnglish[i], new Text(kind + ".pvp_analysis." + keysAndEnglish[i], keysAndEnglish[i + 1]));
+        }
+        return Collections.unmodifiableMap(out);
+    }
+
+    /** The name of a style tag such as mace_specialist. */
+    public static Msg styleTag(String key) {
+        return name(STYLE_TAGS, key);
+    }
+
+    /** The name of a technique by its lowercase {@code Technique} name. */
+    public static Msg technique(String key) {
+        return name(TECHNIQUE_NAMES, key);
+    }
+
+    /** Profiles may hold keys of another mod version: those are shown readable but untranslated. */
+    private static Msg name(Map<String, Text> names, String key) {
+        Text text = names.get(key);
+        return text != null ? text.of() : Msg.literal(key.replace('_', ' '));
     }
 
     // ---- General ----
@@ -131,6 +160,50 @@ public final class Texts {
     public static final Text METRIC_CONSISTENCY = new Text("metric.pvp_analysis.consistency", "Consistency");
     public static final Text METRIC_MACE = new Text("metric.pvp_analysis.mace_techniques", "Mace techniques");
     public static final Text METRIC_SPEAR = new Text("metric.pvp_analysis.spear_techniques", "Spear techniques");
+
+    // ---- Style tags and techniques ----
+    public static final Text TECHNIQUE_COUNT = t("technique_count", "%s ×%s");
+    /** Every tag {@code StyleCalculator} gives. */
+    public static final Map<String, Text> STYLE_TAGS = named("style",
+            "mace_specialist", "Mace specialist",
+            "shield_breaker", "Shield breaker",
+            "crit_heavy", "Crit heavy",
+            "totem_spammer", "Totem spammer",
+            "aggressive", "Aggressive",
+            "crystal_fighter", "Crystal fighter",
+            "ranged_fighter", "Ranged fighter",
+            "combo_fighter", "Combo fighter",
+            "mobile", "Mobile",
+            "sustain_heavy", "Sustain heavy",
+            "technical", "Technical",
+            "elytra_mace", "Elytra mace",
+            "spear_specialist", "Spear specialist",
+            "shield_parry", "Shield parry",
+            "fast_retotem", "Fast re-totem",
+            "cart_pvper", "Cart PvPer",
+            "cooldown_disciplined", "Cooldown disciplined",
+            "jump_resetter", "Jump-resetter",
+            "balanced", "Balanced");
+    /** Every {@code Technique}, lowercase. */
+    public static final Map<String, Text> TECHNIQUE_NAMES = named("technique",
+            "breach_swap", "Breach Swap",
+            "stun_slam", "Stun Slam",
+            "wind_charge_mace", "Wind Charge Mace",
+            "shield_punish", "Shield Punish",
+            "crystal_burst", "Crystal Burst",
+            "anchor_burst", "Anchor Burst",
+            "combo", "Combo",
+            "elytra_mace", "Elytra Mace",
+            "wind_burst_chain", "Wind Burst Chain",
+            "pearl_mace", "Pearl Mace",
+            "mace_block", "Mace Block",
+            "shield_parry", "Shield Parry",
+            "jump_reset", "Jump-Reset",
+            "cobweb_trap", "Cobweb Trap",
+            "spear_jab", "Spear Jab",
+            "spear_charge", "Spear Charge",
+            "spear_mace_combo", "Spear-Mace Combo",
+            "cart_burst", "Cart Burst");
 
     // ---- Review advice ----
     public static final Text ADVICE_RANK_UP = t("advice.rank_up", "Play %s more valid fights to get a tier.");

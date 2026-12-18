@@ -124,7 +124,7 @@ Metrics are averaged over the Skill Score window. A metric that no fight in the 
 
 **Open PvP dossier** opens your own dossier with a key. It's unbound by default; set it in *Options → Controls → Key Binds → PvP Analysis*. It needs the same permission as `/pvp menu` and works once a second at most.
 
-Under the hood the server sends the data in the `pvp_analysis:open_dossier` packet and the hotkey uses `pvp_analysis:request_dossier`. Both are optional (registered as optional on NeoForge, sent only to clients that support them on Fabric), so vanilla clients never get kicked over them.
+Under the hood the server sends the data in the `pvp_analysis:open_dossier_v2` packet and the hotkey uses `pvp_analysis:request_dossier`. Both are optional (registered as optional on NeoForge, sent only to clients that support them on Fabric), so vanilla clients never get kicked over them.
 
 ## Techniques and metrics
 

@@ -2,6 +2,8 @@ package dev.pvpanalysis;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.pvpanalysis.core.rating.StyleCalculator;
+import dev.pvpanalysis.core.technique.Technique;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.core.text.Text;
 import dev.pvpanalysis.core.text.Texts;
@@ -13,9 +15,13 @@ import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,6 +41,8 @@ class TranslationCatalogTest {
         for (Field f : Texts.class.getFields()) {
             if (Modifier.isStatic(f.getModifiers()) && f.getType() == Text.class) out.add((Text) f.get(null));
         }
+        out.addAll(Texts.STYLE_TAGS.values());
+        out.addAll(Texts.TECHNIQUE_NAMES.values());
         return out;
     }
 
@@ -67,6 +75,14 @@ class TranslationCatalogTest {
             assertEquals(args(english), args(ukrainian), key);
             assertFalse(english.matches(".*[\\u0400-\\u04FF].*"), "English text in Cyrillic: " + key);
         }
+    }
+
+    @Test
+    void everyStyleTagAndTechniqueHasAName() {
+        assertEquals(Set.copyOf(StyleCalculator.allTags()), Texts.STYLE_TAGS.keySet());
+        assertEquals(Arrays.stream(Technique.values()).map(t -> t.name().toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet()), Texts.TECHNIQUE_NAMES.keySet());
+        assertEquals("future tag", Texts.styleTag("future_tag").english(), "a key of a newer version");
     }
 
     @Test

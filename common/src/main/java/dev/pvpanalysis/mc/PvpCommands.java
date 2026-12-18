@@ -37,6 +37,7 @@ import java.util.function.ToDoubleFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -158,14 +159,14 @@ public final class PvpCommands {
             if (p.avgAttackCharge != null) mechanics.add(Texts.MECHANICS_CHARGE.of(pct(p.avgAttackCharge)));
             if (p.avgRetotemTicks != null) mechanics.add(Texts.MECHANICS_RETOTEM.of(num(p.avgRetotemTicks)));
             if (!mechanics.isEmpty()) line(s, Texts.MECHANICS.of(), join(mechanics));
-            line(s, Texts.STYLE.of(), lit(String.join(", ", p.style.tags())));
+            line(s, Texts.STYLE.of(), join(p.style.tags().stream().map(Texts::styleTag).toList()));
             line(s, Texts.COEFFICIENTS.of(), lit(p.style.coefficients().entrySet().stream()
                     .filter(e -> e.getValue() >= 0.1)
                     .sorted(Map.Entry.<String, Double>comparingByValue().reversed()).limit(6)
                     .map(e -> e.getKey() + " " + String.format(Locale.ROOT, "%.2f", e.getValue()))
                     .collect(Collectors.joining(", "))));
         }
-        if (!p.techniqueTotals.isEmpty()) line(s, Texts.TECHNIQUES.of(), lit(counts(p.techniqueTotals)));
+        if (!p.techniqueTotals.isEmpty()) line(s, Texts.TECHNIQUES.of(), techniques(p.techniqueTotals));
         menuButton(s, p);
         return 1;
     }
@@ -272,7 +273,7 @@ public final class PvpCommands {
                 line(s, Texts.DEFENSE.of(), Texts.DEFENSE_VALUE.of(p.shieldBlocks, p.shieldParries, p.jumpResets,
                         p.meleeHitsTaken));
             }
-            if (!p.techniques.isEmpty()) line(s, Texts.TECHNIQUES.of(), lit(counts(p.techniques)));
+            if (!p.techniques.isEmpty()) line(s, Texts.TECHNIQUES.of(), techniques(p.techniques));
             line(s, Texts.TOTEMS.of(), p.avgRetotemTicks == null
                     ? Texts.TOTEMS_VALUE.of(p.totemsPopped, num(p.consumedValue))
                     : Texts.TOTEMS_VALUE_RETOTEM.of(p.totemsPopped, num(p.consumedValue), num(p.avgRetotemTicks)));
@@ -405,9 +406,18 @@ public final class PvpCommands {
         return samples.stream().mapToDouble(f).average().orElse(0);
     }
 
-    private static String counts(Map<String, Integer> map) {
+    private static Stream<Map.Entry<String, Integer>> mostFrequent(Map<String, Integer> map) {
         return map.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder()))
-                .limit(12).map(e -> e.getKey().replace("minecraft:", "") + " ×" + e.getValue())
+                .limit(12);
+    }
+
+    private static Msg techniques(Map<String, Integer> map) {
+        return join(mostFrequent(map).map(e -> Texts.TECHNIQUE_COUNT.of(Texts.technique(e.getKey()), e.getValue()))
+                .toList());
+    }
+
+    private static String counts(Map<String, Integer> map) {
+        return mostFrequent(map).map(e -> e.getKey().replace("minecraft:", "") + " ×" + e.getValue())
                 .collect(Collectors.joining(", "));
     }
 
