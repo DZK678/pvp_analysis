@@ -101,7 +101,7 @@ public final class PvpConfig {
         public int jumpResetTicks = 4;
         public double cobwebTrapRadius = 2.5;
         public double spearJabMinDistance = 2.5;
-        /** Closing speed (blocks per second) from which a spear hit is a charge; sprinting is about 5.6. */
+        /** Closing speed (blocks per second) from which a jab is a charge too; sprinting is about 5.6. */
         public double spearChargeMinSpeed = 8.0;
         public int spearMaceComboTicks = 30;
     }

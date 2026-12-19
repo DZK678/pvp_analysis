@@ -189,6 +189,15 @@ class ModernTechniqueTest {
     }
 
     @Test
+    void raisedSpearIsAChargeAtAnySpeed() {
+        // Backports deal charge damage from 4.6 blocks per second, well below spearChargeMinSpeed
+        arena.spear(A, B, 4, 3.4, 5, true);
+        FightRecord.Participant a = finish(A);
+        assertEquals(Map.of("spear_charge", 1), a.techniques, "not a jab, however far");
+        assertEquals(1, a.spearHits);
+    }
+
+    @Test
     void spearMaceComboNeedsSameTargetAndWindow() {
         arena.spear(A, B, 4, 2, 0).hit(A, C, 4, DamageKind.MELEE, MACE, 0);
         arena.run(12).spear(A, B, 4, 2, 0).run(31).hit(A, B, 4, DamageKind.MELEE, MACE, 0);

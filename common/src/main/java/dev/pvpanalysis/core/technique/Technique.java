@@ -28,7 +28,7 @@ public enum Technique {
     COBWEB_TRAP(0.5),
     /** Spear hit from far melee range. */
     SPEAR_JAB(0.25),
-    /** Spear hit while closing in fast. */
+    /** Hit with a raised spear, or any spear hit while closing in fast. */
     SPEAR_CHARGE(1.0),
     /** Spear hit, then a mace hit on the same target. */
     SPEAR_MACE_COMBO(1.5),

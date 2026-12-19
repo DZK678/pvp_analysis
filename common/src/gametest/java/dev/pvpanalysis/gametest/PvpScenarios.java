@@ -389,6 +389,38 @@ public final class PvpScenarios {
         });
     }
 
+    /** Backports let a raised spear deal damage from either hand, with a damage type of their own. */
+    public static void raisedSpear(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+        a.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.STICK));
+
+        h.runAtTickTime(READY, () -> {
+            face(a, b);
+            // Set and restored within the tick: other tests change the same key
+            String spears = CombatHooks.core().config.display("spearItemPatterns");
+            set(h, "spearItemPatterns", spears + ",minecraft:stick");
+            a.startUsingItem(InteractionHand.OFF_HAND);
+            b.hurt(a.damageSources().mobAttack(a), 4);
+            a.stopUsingItem();
+            b.invulnerableTime = 0;
+            b.hurt(a.damageSources().mobAttack(a), 4); // lowered: the sword in the main hand is no spear
+            set(h, "spearItemPatterns", spears);
+        });
+        h.runAtTickTime(READY + 5, b::kill);
+        h.runAtTickTime(READY + 8, () -> {
+            FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
+            equal(h, "spear hits", 1, pa.spearHits);
+            equal(h, "melee hits", 1, pa.meleeHits);
+            equal(h, "spear charge", 1, pa.techniques.get("spear_charge"));
+            equal(h, "spear jab", null, pa.techniques.get("spear_jab"));
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
     /** Re-totem speed, heal efficiency and a TNT minecart set off without an attacker of its own. */
     public static void survivalIq(GameTestHelper h) {
         ServerPlayer a = join(h, 3.5, 4.5);

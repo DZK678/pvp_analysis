@@ -22,6 +22,11 @@ public final class FabricPvpTests implements FabricGameTest {
     }
 
     @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void raisedSpear(GameTestHelper h) {
+        PvpScenarios.raisedSpear(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
     public void survivalIq(GameTestHelper h) {
         PvpScenarios.survivalIq(h);
     }

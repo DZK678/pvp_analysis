@@ -26,6 +26,11 @@ public final class NeoForgePvpTests {
     }
 
     @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void raisedSpear(GameTestHelper h) {
+        PvpScenarios.raisedSpear(h);
+    }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
     public static void survivalIq(GameTestHelper h) {
         PvpScenarios.survivalIq(h);
     }
