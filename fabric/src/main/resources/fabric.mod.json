@@ -8,7 +8,6 @@
   "environment": "*",
   "entrypoints": {
     "main": ["dev.pvpanalysis.fabric.PvpAnalysisFabric"],
-    "server": ["dev.pvpanalysis.fabric.PvpAnalysisFabricServer"],
     "client": ["dev.pvpanalysis.fabric.PvpAnalysisFabricClient"]
   },
   "mixins": ["pvp_analysis.mixins.json"],

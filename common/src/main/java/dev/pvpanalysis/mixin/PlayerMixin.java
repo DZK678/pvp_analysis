@@ -62,9 +62,10 @@ abstract class PlayerMixin {
 
     @Inject(method = "blockUsingShield", at = @At("HEAD"))
     private void pvpAnalysis$beforeBlock(LivingEntity attacker, CallbackInfo ci) {
-        Player self = (Player) (Object) this;
-        pvpAnalysis$shield = self.getUseItem().getItem();
-        pvpAnalysis$ticksUsingShield = self.getTicksUsingItem();
+        if ((Object) this instanceof ServerPlayer self) {
+            pvpAnalysis$shield = self.getUseItem().getItem();
+            pvpAnalysis$ticksUsingShield = self.getTicksUsingItem();
+        }
     }
 
     @Inject(method = "blockUsingShield", at = @At("RETURN"))

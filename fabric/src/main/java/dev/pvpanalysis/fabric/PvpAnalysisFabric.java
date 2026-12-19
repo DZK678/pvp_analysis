@@ -1,24 +1,36 @@
 package dev.pvpanalysis.fabric;
 
+import dev.pvpanalysis.mc.CombatHooks;
+import dev.pvpanalysis.mc.PvpCommands;
 import dev.pvpanalysis.mc.menu.DossierMenus;
 import dev.pvpanalysis.network.DossierNetwork;
 import dev.pvpanalysis.network.OpenDossierPayload;
 import dev.pvpanalysis.network.RequestDossierPayload;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Both sides: the dossier payload types. Fabric does not require clients to know a channel, and the server only
- * sends to clients for which {@link ServerPlayNetworking#canSend} is true, so vanilla clients are unaffected.
+ * Both sides: the analytics of the logical server (dedicated, singleplayer or Open to LAN) and the dossier payloads.
+ * Fabric does not require clients to know a channel, and the server only sends to clients for which
+ * {@link ServerPlayNetworking#canSend} is true, so vanilla clients are unaffected.
  */
 public final class PvpAnalysisFabric implements ModInitializer {
     @Override
     public void onInitialize() {
+        // Server events: on a client they only fire for its integrated server
+        ServerLifecycleEvents.SERVER_STARTING.register(CombatHooks::serverStarting);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> CombatHooks.serverStopping());
+        ServerTickEvents.END_SERVER_TICK.register(CombatHooks::serverTick);
+        CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> PvpCommands.register(dispatcher));
+
         PayloadTypeRegistry.playS2C().register(OpenDossierPayload.TYPE, OpenDossierPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(RequestDossierPayload.TYPE, RequestDossierPayload.CODEC);
-        // Runs on the server thread; the integrated server has no PvP core, so the request is ignored there
+        // Runs on the server thread
         ServerPlayNetworking.registerGlobalReceiver(RequestDossierPayload.TYPE,
                 (payload, context) -> DossierMenus.handleRequest(context.player()));
         DossierNetwork.setSender(new DossierNetwork.Sender() {

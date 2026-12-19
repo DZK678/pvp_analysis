@@ -6,7 +6,7 @@
   "injectors": {
     "defaultRequire": 1
   },
-  "server": [
+  "mixins": [
     "BlockItemMixin",
     "ConnectionMixin",
     "HealOrHarmMobEffectMixin",
