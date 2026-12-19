@@ -54,6 +54,7 @@ public final class TechniqueDetector {
 
     /** Half the gap between a jump (0.42) and the strongest knockback of a hit (0.4). */
     private static final double JUMP_TOLERANCE = 0.01;
+    private static final double MIN_LUNGE_PUSH = 0.25;
 
     private final Supplier<PvpConfig> config;
     private final Map<UUID, State> states = new HashMap<>();
@@ -114,6 +115,14 @@ public final class TechniqueDetector {
      */
     public static boolean isJump(double rise, double jumpPower) {
         return Math.abs(rise - jumpPower) < JUMP_TOLERANCE;
+    }
+
+    /**
+     * Tells a spear lunge from a sprint jump, the only push vanilla gives a player in the same way: the jump adds 0.2
+     * blocks per tick, the weakest lunge 0.458 when looking level.
+     */
+    public static boolean isLunge(double horizontalPush) {
+        return horizontalPush > MIN_LUNGE_PUSH;
     }
 
     /** @return true when the jump is a jump-reset of the melee hit just taken (counted once per hit) */

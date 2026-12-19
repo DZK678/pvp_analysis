@@ -80,7 +80,7 @@ List values are written comma-separated; `[]` empties a list.
 | `eloKWin` / `eloKLoss` / `maxEloLoss` | `24` / `12` / `15` | Elo gain, loss and loss cap |
 | `gearPenaltyEnabled`, `eloDecayEnabled` | `false` | Optional gear adjustment and inactivity decay |
 | `spearItemPatterns` | `minecraft:*_spear`, `*:spear`, `*:*_spear` | Item ids treated as spears; `*` matches anything. See [Spears](#spears) |
-| `healWasteHealthFraction` | `0.85` | A heal used above this share of max health is wasted |
+| `healWasteHealthFraction` | `0.85` | Instant health used above this share of max health is wasted. A golden apple is wasted only if absorption and saturation were full too |
 | `techniques.*` | see [Techniques and metrics](#techniques-and-metrics) | Timing windows and distances for technique detection |
 | `webhook.enabled` / `.url` / `.token` | `false` / empty / empty | Webhook export |
 
@@ -147,6 +147,7 @@ Techniques appear under `techniques` in the fight record, counted per fight. The
 | `cobweb_trap` | A cobweb placed near an opponent you are fighting | `cobwebTrapRadius` (2.5) |
 | `spear_jab` | A spear jab that lands from far melee range | `spearJabMinDistance` (2.5) |
 | `spear_charge` | A hit with a raised spear (right click held), at any speed, or a jab while the two players close in fast (blocks per second) | `spearChargeMinSpeed` (8.0) |
+| `spear_lunge` | Thrown forward by a spear during a fight (the Lunge enchantment), to close in or get away, with or without a hit | |
 | `spear_mace_combo` | A spear hit, then a mace hit on the same target | `spearMaceComboTicks` (30) |
 | `crystal_burst`, `anchor_burst`, `cart_burst` | Damage from an end crystal, respawn anchor or TNT minecart | |
 | `combo` | Three hits in a row without being hit back | |
@@ -166,8 +167,10 @@ Per-fight metrics in the fight record. A value that couldn't be measured in that
 | `shield_blocks`, `shield_parries`, `shield_parry_rate` | Hits stopped by the player's shield, and how many were parries |
 | `melee_hits_taken`, `jump_resets`, `jump_reset_rate` | Melee hits received and how many were jump-reset |
 | `retotems`, `avg_retotem_ticks` | Totems put back into the offhand after a pop (within 10 seconds), and the mean ticks it took |
-| `heals_used`, `wasted_heals`, `enemy_heals`, `heal_efficiency` | Golden apples and instant health used, those used above `healWasteHealthFraction`, and opponents healed with your potions |
+| `heals_used`, `wasted_heals`, `enemy_heals`, `heal_efficiency` | Golden apples and instant health used, the wasted ones, and opponents healed with your potions |
 | `spear_hits`, `spear_damage`, `cart_damage` | Spear and TNT minecart damage |
+
+A golden apple is useful when it gives any one of these: health (eaten at or below `healWasteHealthFraction`), at least 1 point of new absorption, or at least 4 points of saturation. So an apple at full health before a trade is not a waste, but a second one on top of full absorption and saturation is. Instant health only restores health, so near full health it is always wasted. Other food is not counted at all.
 
 The player profile keeps `avg_attack_charge` and `avg_retotem_ticks` over the Skill Score window, shown by `/pvp stats`. Dossiers sum or average all of these over the period.
 
@@ -193,7 +196,8 @@ What counts (checked against Barched 0.0.12, which adds `minecraft:netherite_spe
 
 - **Jab** (left click): always counts as a spear hit. It is a `spear_jab` from `spearJabMinDistance` blocks, and a `spear_charge` too from `spearChargeMinSpeed`.
 - **Charge** (right click held), from either hand: always a `spear_charge`. The backport itself decides how fast you must be moving to deal damage.
-- **Not counted:** a jab that hits nobody, such as using Lunge only to move; hits stopped by a shield; hits on mobs; hits by or on players in Creative.
+- **Lunge**: a `spear_lunge` each time the enchantment pushes you during a fight, even if the jab hits nobody. A lunge before the first damage of a fight is not counted.
+- **Not counted:** a jab that hits nobody and doesn't lunge; hits stopped by a shield; hits on mobs; hits by or on players in Creative.
 
 The spear row in the menu counts techniques, not hits, so a spear hit that was no technique leaves it at "no data". `spear_hits` in the fight record counts every hit.
 

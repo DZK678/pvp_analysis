@@ -7,6 +7,7 @@ import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.DisconnectStatus;
 import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.model.ItemInfo;
+import dev.pvpanalysis.core.model.Meal;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.model.WeaponKind;
 import dev.pvpanalysis.core.technique.Technique;
@@ -301,15 +302,30 @@ public final class CombatSessionManager {
     }
 
     /**
-     * The player healed themselves: ate a golden apple or took instant health.
+     * Instant health drunk or splashed on oneself. It only restores health, so near full health it is wasted.
      *
      * @param healthFraction health / max health before the heal
      */
     public void onHeal(UUID player, double healthFraction) {
+        heal(player, healthFraction > config.get().healWasteHealthFraction);
+    }
+
+    /** A golden apple eaten. */
+    public void onMeal(UUID player, Meal meal) {
+        heal(player, meal.isWasted(config.get().healWasteHealthFraction));
+    }
+
+    private void heal(UUID player, boolean wasted) {
         ParticipantState p = active(player);
         if (p == null || p.status != ParticipantState.Status.ACTIVE) return;
         p.heals++;
-        if (healthFraction > config.get().healWasteHealthFraction) p.wastedHeals++;
+        if (wasted) p.wastedHeals++;
+    }
+
+    /** A spear threw its user forward (the Lunge enchantment), whether or not it hit anyone. */
+    public void onSpearLunge(UUID player) {
+        onActivity(player);
+        if (isInCombat(player)) active(player).addTechniques(List.of(Technique.SPEAR_LUNGE));
     }
 
     /** A healing potion thrown by one player healed another; counts only when the two fight each other. */

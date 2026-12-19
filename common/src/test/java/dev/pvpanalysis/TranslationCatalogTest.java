@@ -94,6 +94,14 @@ class TranslationCatalogTest {
     }
 
     @Test
+    void healAdviceAllowsAGoldenAppleAtFullHealth() throws Exception {
+        String key = Texts.ADVICE_HEAL.key();
+        assertTrue(lang("en_us").get(key).getAsString().contains("A gapple before a trade is fine"));
+        assertTrue(lang("uk_ua").get(key).getAsString().contains("Яблуко перед розміном — це нормально"));
+        assertTrue(Texts.ADVICE_HEAL.of("27%", "63%").english().startsWith("Useful heals 27%, need 63%. "));
+    }
+
+    @Test
     void messagesFormatTheirFallback() {
         Msg msg = Texts.ADVICE_MECHANICS.of(Msg.literal("40%"), Msg.literal("70%"),
                 Texts.ADVICE_MECHANICS_CRITS.of("20%"));

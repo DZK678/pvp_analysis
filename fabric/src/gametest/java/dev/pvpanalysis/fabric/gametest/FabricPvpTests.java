@@ -31,6 +31,16 @@ public final class FabricPvpTests implements FabricGameTest {
         PvpScenarios.survivalIq(h);
     }
 
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void secondAppleIsWasted(GameTestHelper h) {
+        PvpScenarios.secondAppleIsWasted(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void spearLunge(GameTestHelper h) {
+        PvpScenarios.spearLunge(h);
+    }
+
     @GameTest(template = "pvp_analysis:arena", batch = "disconnects", timeoutTicks = PvpScenarios.TIMEOUT)
     public void disconnects(GameTestHelper h) {
         PvpScenarios.disconnects(h);

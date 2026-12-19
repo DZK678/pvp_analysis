@@ -211,6 +211,7 @@ public final class Texts {
             "cobweb_trap", "Cobweb Trap",
             "spear_jab", "Spear Jab",
             "spear_charge", "Spear Charge",
+            "spear_lunge", "Spear Lunge",
             "spear_mace_combo", "Spear-Mace Combo",
             "cart_burst", "Cart Burst");
 
@@ -236,8 +237,9 @@ public final class Texts {
     public static final Text ADVICE_RETOTEM = t("advice.retotem",
             "Re-totem %s, need %s. Keep a totem in your hotbar and swap it to your offhand (F) right after a pop.");
     public static final Text ADVICE_HEAL = t("advice.heal_efficiency",
-            "Useful heals %s, need %s. Don't eat gapples or drink healing near full health, and never splash "
-                    + "healing onto your opponent.");
+            "Useful heals %s, need %s. A gapple before a trade is fine: absorption and saturation count. "
+                    + "Don't eat another one while both are still full, save instant health for when you're hurt, "
+                    + "and never splash healing onto your opponent.");
     public static final Text ADVICE_CONSISTENCY = t("advice.consistency",
             "Consistency %s, need %s. Finish fights you're winning, and get out of losing ones early, "
                     + "not on your last heart.");

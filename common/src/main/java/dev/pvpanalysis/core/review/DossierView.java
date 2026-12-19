@@ -56,7 +56,8 @@ public record DossierView(
     /** Mace techniques, as lowercase {@code Technique} names. */
     static final List<String> MACE_TECHNIQUES =
             List.of("stun_slam", "wind_charge_mace", "elytra_mace", "wind_burst_chain", "pearl_mace", "breach_swap");
-    static final List<String> SPEAR_TECHNIQUES = List.of("spear_jab", "spear_charge", "spear_mace_combo");
+    static final List<String> SPEAR_TECHNIQUES = List.of("spear_jab", "spear_charge", "spear_lunge",
+            "spear_mace_combo");
 
     /**
      * One row of the core metrics.

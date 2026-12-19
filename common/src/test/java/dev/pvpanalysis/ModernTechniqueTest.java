@@ -1,5 +1,6 @@
 package dev.pvpanalysis;
 
+import dev.pvpanalysis.core.model.Meal;
 import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.ItemInfo;
@@ -198,6 +199,26 @@ class ModernTechniqueTest {
     }
 
     @Test
+    void lungeCountsWithoutAHitButOnlyInAFight() {
+        arena.sessions.onSpearLunge(A); // travelling
+        arena.hit(A, B, 5).run(20);
+        arena.sessions.onSpearLunge(A); // away
+        arena.run(20);
+        arena.sessions.onSpearLunge(A); // and back with a jab
+        arena.spear(A, B, 4, 3.4, 2);
+        FightRecord.Participant a = finish(A);
+        assertEquals(Map.of("spear_lunge", 2, "spear_jab", 1), a.techniques);
+        assertEquals(1, a.spearHits);
+    }
+
+    @Test
+    void lungeIsToldFromASprintJump() {
+        assertFalse(TechniqueDetector.isLunge(0.2), "sprint jump");
+        assertTrue(TechniqueDetector.isLunge(0.458), "Lunge I");
+        assertTrue(TechniqueDetector.isLunge(1.374 * Math.cos(Math.toRadians(60))), "Lunge III, looking down");
+    }
+
+    @Test
     void spearMaceComboNeedsSameTargetAndWindow() {
         arena.spear(A, B, 4, 2, 0).hit(A, C, 4, DamageKind.MELEE, MACE, 0);
         arena.run(12).spear(A, B, 4, 2, 0).run(31).hit(A, B, 4, DamageKind.MELEE, MACE, 0);
@@ -261,6 +282,42 @@ class ModernTechniqueTest {
         assertEquals(1, a.enemyHeals);
         assertEquals(0.333, a.healEfficiency);
         assertEquals(0.333, a.fightStyle.get("heal_efficiency"));
+    }
+
+    /** A golden apple: 4 food, 9.6 saturation, 4 absorption. */
+    private static Meal gapple(double health, double absorption, int food, double saturation) {
+        return new Meal(health, absorption, food, saturation, 4, 4, 9.6);
+    }
+
+    @Test
+    void goldenAppleAtFullHealthIsUsefulWhileItGivesSomething() {
+        assertFalse(gapple(1, 0, 20, 20).isWasted(0.85), "pre-gap: new absorption");
+        assertFalse(gapple(1, 2, 20, 20).isWasted(0.85), "half of the absorption is gone");
+        assertFalse(gapple(1, 4, 20, 5).isWasted(0.85), "low saturation");
+        assertFalse(gapple(0.5, 4, 20, 20).isWasted(0.85), "hurt");
+        assertTrue(gapple(1, 4, 20, 20).isWasted(0.85), "everything is full");
+        assertTrue(gapple(1, 3.5, 20, 18).isWasted(0.85), "everything is almost full");
+        assertTrue(gapple(1, 16, 20, 20).isWasted(0.85), "absorption of an enchanted apple is not added to");
+    }
+
+    @Test
+    void saturationGainIsCappedByTheFoodLevel() {
+        assertEquals(9.6, gapple(1, 0, 20, 5).saturationGain(), 1e-9);
+        assertEquals(2, gapple(1, 0, 20, 18).saturationGain(), 1e-9);
+        assertEquals(4, gapple(1, 0, 10, 10).saturationGain(), 1e-9, "food 14 caps saturation at 14");
+    }
+
+    @Test
+    void onlyOverhealingLowersHealEfficiency() {
+        arena.hit(A, B, 5).hit(B, A, 5);
+        arena.sessions.onMeal(A, gapple(1, 0, 20, 20)); // pre-gap
+        arena.sessions.onMeal(A, gapple(1, 4, 20, 8));  // saturation
+        arena.sessions.onMeal(A, gapple(1, 4, 20, 20)); // nothing left to gain
+        arena.sessions.onHeal(A, 1);                    // instant health gives neither
+        FightRecord.Participant a = finish(A);
+        assertEquals(4, a.healsUsed);
+        assertEquals(2, a.wastedHeals);
+        assertEquals(0.5, a.healEfficiency);
     }
 
     @Test

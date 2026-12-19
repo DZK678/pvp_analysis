@@ -30,6 +30,8 @@ public enum Technique {
     SPEAR_JAB(0.25),
     /** Hit with a raised spear, or any spear hit while closing in fast. */
     SPEAR_CHARGE(1.0),
+    /** Thrown forward by a spear during a fight, to close in or get away. Needs no hit, so it is worth little. */
+    SPEAR_LUNGE(0.1),
     /** Spear hit, then a mace hit on the same target. */
     SPEAR_MACE_COMBO(1.5),
     CART_BURST(0.3);
