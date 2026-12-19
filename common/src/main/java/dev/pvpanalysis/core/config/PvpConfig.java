@@ -125,6 +125,10 @@ public final class PvpConfig {
         /** Closing speed (blocks per second) from which a jab is a charge too; sprinting is about 5.6. */
         public double spearChargeMinSpeed = 8.0;
         public int spearMaceComboTicks = 30;
+        /** A spare totem taken in hand this soon after a pop is a re-totem; later it is a choice and not timed. */
+        public int retotemWindowTicks = 60;
+        /** Dying this soon after a pop with the spare still in the inventory is a failed re-totem. */
+        public int retotemFailTicks = 100;
     }
 
     public static final class Webhook {
@@ -228,7 +232,7 @@ public final class PvpConfig {
         Techniques t = techniques;
         int[] windows = {t.breachSwapTicks, t.stunSlamTicks, t.shieldPunishTicks, t.windChargeTicks, t.elytraMaceTicks,
                 t.windBurstChainTicks, t.pearlMaceTicks, t.shieldParryMinTicks, t.shieldParryMaxTicks, t.jumpResetTicks,
-                t.spearMaceComboTicks};
+                t.spearMaceComboTicks, t.retotemWindowTicks, t.retotemFailTicks};
         for (int window : windows) {
             if (window < 0) return "techniques.* must be >= 0";
         }

@@ -38,13 +38,14 @@ class ModernRatingTest {
 
     private static final double BASE = 0.75 * (1 - 1 / 36.0) * 0.5 + 0.1125 + 0.05;
 
-    /** 10 hits, 5 crits, a 4-hit combo, one shield break and a Stun Slam. */
+    /** 10 hits, 5 crits, a 4-hit combo, one shield break and a Stun Slam with a mace. */
     private static ParticipantState fighter() {
         ParticipantState p = new ParticipantState(UUID.randomUUID(), new PlayerSnapshot("p", List.of()));
         p.meleeHits = 10;
         p.crits = 5;
         p.maxCombo = 4;
         p.shieldsDisabled = 1;
+        p.maceHits = 2;
         p.techniques.put(Technique.STUN_SLAM, 1);
         return p;
     }
@@ -252,9 +253,9 @@ class ModernRatingTest {
         ParticipantState combo = streaks(3, 6, false);
         assertEquals(0, combo.crits);
         assertEquals(1, SkillCalculator.comboScore(combo), 1e-9);
-        // The three hits taken measure defense: 0 of 0.10 more weight. No shields, so 0.20 less
-        assertEquals(0.75 * 0.5 / 0.9, SkillCalculator.mechanics(combo), 1e-9, "the same as all crits without a combo");
-        assertEquals(0.5 / 0.9, SkillCalculator.mechanics(streaks(3, 6, true)), 1e-9, "both styles at once");
+        // The three hits taken measure defense: 0 of 0.10 more weight. No shields and no mace or spear, so 0.50 less
+        assertEquals(0.75 * 0.5 / 0.6, SkillCalculator.mechanics(combo), 1e-9, "the same as all crits without a combo");
+        assertEquals(0.5 / 0.6, SkillCalculator.mechanics(streaks(3, 6, true)), 1e-9, "both styles at once");
     }
 
     @Test

@@ -75,7 +75,7 @@ public final class StyleCalculator {
         putIfMeasured(s, "jump_reset", jumpResets == null ? null : jumpResets * 2);
         Double charge = SkillCalculator.avgAttackCharge(p);
         putIfMeasured(s, "attack_discipline", charge == null ? null : SkillCalculator.attackChargeScore(charge));
-        Double retotem = SkillCalculator.avgRetotemTicks(p);
+        Double retotem = SkillCalculator.judgedRetotemTicks(p);
         putIfMeasured(s, "retotem_speed", retotem == null ? null : SkillCalculator.retotemScore(retotem));
         putIfMeasured(s, "heal_efficiency", SkillCalculator.healEfficiency(p));
         s.replaceAll((k, v) -> round(SkillCalculator.clamp(v)));

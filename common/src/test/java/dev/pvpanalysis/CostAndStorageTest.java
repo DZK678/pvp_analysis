@@ -58,7 +58,7 @@ class CostAndStorageTest {
     private void fight(PvpAnalysis core, List<ItemInfo> loot) {
         core.sessions.onActivity(B);
         core.sessions.onHit(new Hit(A, B, 10, DamageKind.MELEE, Arena.SWORD, 0, 5));
-        core.sessions.onTotemPop(B, A);
+        core.sessions.onTotemPop(B, A, true);
         for (int i = 0; i < 80; i++) core.tick(++tick);
         core.sessions.onHit(new Hit(A, B, 10, DamageKind.MELEE, Arena.SWORD, 0, 5));
         core.sessions.onDeath(B, A, loot);

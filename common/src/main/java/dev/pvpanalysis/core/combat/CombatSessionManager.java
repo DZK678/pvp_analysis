@@ -3,6 +3,7 @@ package dev.pvpanalysis.core.combat;
 import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.cost.CombatCostTracker;
 import dev.pvpanalysis.core.model.DamageKind;
+import dev.pvpanalysis.core.model.DebuffThrow;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.DisconnectStatus;
 import dev.pvpanalysis.core.model.Hit;
@@ -35,8 +36,6 @@ public final class CombatSessionManager {
     private static final long NEVER = Long.MIN_VALUE / 2;
     /** A shield block this long before the first damage still belongs to the fight. */
     private static final int OPENER_TICKS = 40;
-    /** A totem put into the offhand later than this is no longer a re-totem. */
-    public static final int RETOTEM_MAX_TICKS = 200;
 
     /** Something one player did against another before their fight existed; credited when it starts. */
     private record Opener(UUID player, UUID opponent, long tick, Consumer<ParticipantState> credit) {
@@ -153,6 +152,7 @@ public final class CombatSessionManager {
                     a.spearDamage += hit.amount();
                 } else if (hit.weapon().weaponKind() == WeaponKind.MACE) {
                     a.maceDamage += hit.amount();
+                    a.maceHits++;
                 }
                 if (maceSmash) a.burstTo.merge(v.uuid, hit.amount(), Double::sum);
             }
@@ -298,15 +298,56 @@ public final class CombatSessionManager {
         active(player).addTechniques(List.of(Technique.COBWEB_TRAP));
     }
 
-    /** A totem is back in the offhand after a pop. */
+    /** What the player has in the hotbar and the offhand right now; called every tick of a fight. */
+    public void onKit(UUID player, boolean shield, boolean axe) {
+        ParticipantState p = active(player);
+        if (p != null) p.seeKit(shield, axe);
+    }
+
+    /** True while the next totem taken in hand (or death) still says something about the last pop. */
+    public boolean awaitsRetotem(UUID player) {
+        ParticipantState p = active(player);
+        if (p == null || p.totemPopTick == ParticipantState.NO_POP) return false;
+        PvpConfig.Techniques t = config.get().techniques;
+        return now - p.totemPopTick <= Math.max(t.retotemWindowTicks, t.retotemFailTicks);
+    }
+
+    /**
+     * A totem is in either hand after a pop. One taken later than the window is a choice (a shield or a heal came
+     * first), so it neither counts as a re-totem nor slows the average down.
+     */
     public void onTotemEquipped(UUID player) {
         ParticipantState p = active(player);
         if (p == null || p.totemPopTick == ParticipantState.NO_POP) return;
         long ticks = now - p.totemPopTick;
         p.totemPopTick = ParticipantState.NO_POP;
-        if (ticks > RETOTEM_MAX_TICKS) return;
+        if (ticks > config.get().techniques.retotemWindowTicks) return;
         p.retotems++;
         p.retotemTicks += ticks;
+    }
+
+    /** The player is about to die of something no totem stops, so the death is no failed re-totem. */
+    public void onUnstoppableDeath(UUID player) {
+        ParticipantState p = active(player);
+        if (p != null) p.totemPopTick = ParticipantState.NO_POP;
+    }
+
+    /**
+     * A harmful potion burst.
+     *
+     * @param opponentDose the strongest dose among the opponents, 0..1
+     * @param selfDose     the thrower's dose, 0..1
+     */
+    public void onDebuffSplash(UUID thrower, double opponentDose, double selfDose) {
+        if (isInCombat(thrower)) active(thrower).debuffs.add(new DebuffThrow(opponentDose, selfDose));
+    }
+
+    /** @return the throw to report the cloud's victims to; null when the thrower is not in a fight */
+    public DebuffThrow onDebuffCloud(UUID thrower) {
+        if (!isInCombat(thrower)) return null;
+        DebuffThrow t = new DebuffThrow();
+        active(thrower).debuffs.add(t);
+        return t;
     }
 
     /**
@@ -349,13 +390,18 @@ public final class CombatSessionManager {
         if (p != null && CombatCostTracker.isConsumable(itemId)) p.consumables.merge(itemId, 1, Integer::sum);
     }
 
-    /** @param directAttacker the player whose damage popped the totem, or null for fall/lava/etc. */
-    public void onTotemPop(UUID player, UUID directAttacker) {
+    /**
+     * @param directAttacker the player whose damage popped the totem, or null for fall/lava/etc.
+     * @param canRetotem     there is a spare totem in the inventory, and none in either hand
+     */
+    public void onTotemPop(UUID player, UUID directAttacker, boolean canRetotem) {
         CombatSession s = tagged.get(player);
         if (s == null) return;
         ParticipantState p = s.participants.get(player);
         p.totemsPopped++;
-        p.totemPopTick = now;
+        // Popping again proves that the spare was taken in hand, even if it happened between two polls
+        onTotemEquipped(player);
+        p.totemPopTick = canRetotem ? now : ParticipantState.NO_POP;
         p.consumables.merge(CombatCostTracker.TOTEM, 1, Integer::sum);
         ParticipantState by = s.participants.get(creditedAttacker(p, directAttacker));
         if (by != null) by.poppedTotemOf.add(player);
@@ -368,6 +414,10 @@ public final class CombatSessionManager {
     /** @param lostItems everything dropped on death (empty with keepInventory) */
     public void onDeath(UUID player, UUID directAttacker, List<ItemInfo> lostItems) {
         if (!isInCombat(player)) return;
+        ParticipantState p = active(player);
+        if (p.totemPopTick != ParticipantState.NO_POP
+                && now - p.totemPopTick <= config.get().techniques.retotemFailTicks) p.failedRetotems++;
+        p.totemPopTick = ParticipantState.NO_POP;
         defeat(player, directAttacker, false, lostItems);
         tagged.get(player).touch(now, clock.getAsLong());
         tagged.remove(player);
@@ -383,6 +433,7 @@ public final class CombatSessionManager {
             ParticipantState p = s.participants.get(player);
             p.disconnectReason = reason;
             p.disconnectTick = now;
+            p.totemPopTick = ParticipantState.NO_POP;
             p.notAfk |= recentlyActive(player);
             if (!isCombatLog(s, p)) {
                 leaveUnpunished(p);

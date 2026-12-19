@@ -243,6 +243,17 @@ public final class Texts {
                     + "to cut the knockback.");
     public static final Text ADVICE_RETOTEM = t("advice.retotem",
             "Re-totem %s, need %s. Keep a totem in your hotbar and swap it to your offhand (F) right after a pop.");
+    public static final Text ADVICE_DEFENSE_NO_SHIELD = t("advice.defense_no_shield",
+            "Defense %s, need %s. Jump as you take a hit to cut the knockback.");
+    public static final Text ADVICE_RETOTEM_FAILED = t("advice.retotem_failed",
+            "Re-totem %s, need %s. Deaths right after a pop with a spare totem still in your "
+                    + "inventory: %s. Keep the spare in your hotbar and swap it to your offhand (F) at once.");
+    public static final Text ADVICE_DEBUFF_MISS = t("advice.debuff_miss",
+            "Debuff potions that hit nobody: %s of %s. Throw from close range at your opponent's feet"
+                    + " or right at them, not while they run away.");
+    public static final Text ADVICE_DEBUFF_SELF = t("advice.debuff_self",
+            "Debuff potions that also hit you: %s of %s. Keep about 4 blocks between you and the "
+                    + "splash, and step back before you throw.");
     public static final Text ADVICE_HEAL = t("advice.heal_efficiency",
             "Useful heals %s, need %s. A gapple before a trade is fine: absorption and saturation count. "
                     + "Don't eat another one while both are still full, save instant health for when you're hurt, "

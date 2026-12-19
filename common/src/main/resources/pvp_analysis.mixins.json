@@ -7,6 +7,7 @@
     "defaultRequire": 1
   },
   "mixins": [
+    "AreaEffectCloudMixin",
     "BlockItemMixin",
     "ConnectionMixin",
     "EntityMixin",
@@ -21,6 +22,7 @@
     "ServerLevelMixin",
     "ServerPlayerGameModeMixin",
     "ServerPlayerMixin",
-    "ThrownEnderpearlMixin"
+    "ThrownEnderpearlMixin",
+    "ThrownPotionMixin"
   ]
 }

@@ -37,7 +37,8 @@ enum ReviewMetric {
     RETOTEM("retotem", Texts.METRIC_RETOTEM, "ticks", null) {
         @Override
         Double value(List<FightSample> window, PvpConfig c) {
-            return FightProcessor.weightedMean(window, f -> f.avgRetotemTicks, f -> f.retotems);
+            return FightProcessor.weightedMean(window, f -> SkillCalculator.judgedRetotemTicks(
+                    f.avgRetotemTicks, f.retotems, f.failedRetotems), f -> f.retotems + f.failedRetotems);
         }
 
         @Override

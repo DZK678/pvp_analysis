@@ -56,6 +56,11 @@ public final class DossierBuilder {
         Double avgAttackCharge;
         Double avgRetotemTicks;
         int retotems;
+        int failedRetotems;
+        int debuffsThrown;
+        int debuffMisses;
+        int selfDebuffs;
+        Double debuffQuality;
         int shieldBlocks;
         int shieldParries;
         Double shieldParryRate;
@@ -125,6 +130,7 @@ public final class DossierBuilder {
         double chargeSum = 0;
         int chargeHits = 0;
         double retotemSum = 0;
+        double debuffSum = 0;
         int meleeHitsTaken = 0;
         for (FightRecord f : fights) {
             FightRecord.Participant p = f.participant(profile.uuid);
@@ -150,6 +156,11 @@ public final class DossierBuilder {
             }
             if (p.avgRetotemTicks != null) retotemSum += p.avgRetotemTicks * p.retotems;
             d.retotems += p.retotems;
+            d.failedRetotems += p.failedRetotems;
+            if (p.debuffQuality != null) debuffSum += p.debuffQuality * p.debuffsThrown;
+            d.debuffsThrown += p.debuffsThrown;
+            d.debuffMisses += p.debuffMisses;
+            d.selfDebuffs += p.selfDebuffs;
             d.shieldBlocks += p.shieldBlocks;
             d.shieldParries += p.shieldParries;
             d.jumpResets += p.jumpResets;
@@ -188,6 +199,7 @@ public final class DossierBuilder {
         d.cartDamage = round(d.cartDamage);
         if (chargeHits > 0) d.avgAttackCharge = round3(chargeSum / chargeHits);
         if (d.retotems > 0) d.avgRetotemTicks = round(retotemSum / d.retotems);
+        if (d.debuffsThrown > 0) d.debuffQuality = round3(debuffSum / d.debuffsThrown);
         if (d.shieldBlocks > 0) d.shieldParryRate = round3((double) d.shieldParries / d.shieldBlocks);
         if (meleeHitsTaken > 0) d.jumpResetRate = round3((double) d.jumpResets / meleeHitsTaken);
         int heals = d.healsUsed + d.enemyHeals;

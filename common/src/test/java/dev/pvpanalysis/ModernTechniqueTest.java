@@ -243,11 +243,11 @@ class ModernTechniqueTest {
     void retotemSpeedIsAveragedPerFight() {
         arena.active(B).hit(A, B, 5).hit(B, A, 5);
         arena.sessions.onTotemEquipped(B); // nothing popped yet
-        arena.sessions.onTotemPop(B, A);
+        arena.sessions.onTotemPop(B, A, true);
         arena.run(6);
         arena.sessions.onTotemEquipped(B);
         arena.run(5).hit(A, B, 5);
-        arena.sessions.onTotemPop(B, A);
+        arena.sessions.onTotemPop(B, A, true);
         arena.run(10);
         arena.sessions.onTotemEquipped(B);
         arena.run(60).hit(A, B, 2); // long enough to be a valid fight
@@ -262,8 +262,8 @@ class ModernTechniqueTest {
     @Test
     void lateTotemIsNotARetotem() {
         arena.hit(A, B, 5);
-        arena.sessions.onTotemPop(B, A);
-        arena.run(201); // still inside the 25 s combat tag
+        arena.sessions.onTotemPop(B, A, true);
+        arena.run(61); // just past the window
         arena.sessions.onTotemEquipped(B);
         assertEquals(0, finish(B).retotems);
     }

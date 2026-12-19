@@ -64,6 +64,8 @@ public final class PlayerReviewAnalyzer {
         if (r.fightsToRank != null) r.advice.add(Texts.ADVICE_RANK_UP.of(r.fightsToRank));
         if (window.isEmpty()) r.advice.add(Texts.ADVICE_NO_FIGHTS.of());
         for (PlayerReview.MetricResult w : r.weaknesses) r.advice.add(advice(w, window, r.targetTier.ordinal() >= PvpTier.LT2.ordinal()));
+        Msg debuffs = debuffTip(window);
+        if (debuffs != null) r.advice.add(debuffs);
         if (!window.isEmpty() && r.weaknesses.isEmpty()) {
             r.advice.add(r.nextTier == null ? Texts.ADVICE_ALL_AT_TOP.of() : Texts.ADVICE_ALL_AT_TARGET.of(r.targetTier));
         }
@@ -91,12 +93,34 @@ public final class PlayerReviewAnalyzer {
             case "damage_ratio" -> Texts.ADVICE_DAMAGE_RATIO.of(now, need);
             case "attack_charge" -> Texts.ADVICE_ATTACK_CHARGE.of(now, need);
             case "mechanics" -> Texts.ADVICE_MECHANICS.of(now, need, mechanicsTip(window, highTier));
-            case "defense" -> Texts.ADVICE_DEFENSE.of(now, need);
-            case "retotem" -> Texts.ADVICE_RETOTEM.of(now, need);
+            case "defense" -> (carriesShield(window) ? Texts.ADVICE_DEFENSE : Texts.ADVICE_DEFENSE_NO_SHIELD).of(now, need);
+            case "retotem" -> {
+                int failed = window.stream().mapToInt(f -> f.failedRetotems).sum();
+                yield failed == 0 ? Texts.ADVICE_RETOTEM.of(now, need) : Texts.ADVICE_RETOTEM_FAILED.of(now, need, failed);
+            }
             case "heal_efficiency" -> Texts.ADVICE_HEAL.of(now, need);
             case "consistency" -> Texts.ADVICE_CONSISTENCY.of(now, need);
             default -> Texts.ADVICE_GENERIC.of(Texts.metric(w.metric, w.label).of(), now, need);
         };
+    }
+
+    /** Fights from before the kit was tracked say nothing; with only those, the player may well have a shield. */
+    private static boolean carriesShield(List<FightSample> window) {
+        return window.stream().anyMatch(f -> Boolean.TRUE.equals(f.shieldInKit))
+                || window.stream().allMatch(f -> f.shieldInKit == null);
+    }
+
+    /** Debuffs thrown over the window before they are worth a tip, and the share of bad ones that earns it. */
+    private static final int MIN_DEBUFFS = 3;
+    private static final double BAD_DEBUFF_RATE = 0.4;
+
+    /** Not a metric of its own, so the tip does not wait for Mechanics to be a weakness; null when all is well. */
+    private static Msg debuffTip(List<FightSample> window) {
+        int thrown = window.stream().mapToInt(f -> f.debuffsThrown).sum();
+        int missed = window.stream().mapToInt(f -> f.debuffMisses).sum();
+        int self = window.stream().mapToInt(f -> f.selfDebuffs).sum();
+        if (thrown < MIN_DEBUFFS || Math.max(missed, self) < BAD_DEBUFF_RATE * thrown) return null;
+        return self >= missed ? Texts.ADVICE_DEBUFF_SELF.of(self, thrown) : Texts.ADVICE_DEBUFF_MISS.of(missed, thrown);
     }
 
     /** From this score a style carries a player. */

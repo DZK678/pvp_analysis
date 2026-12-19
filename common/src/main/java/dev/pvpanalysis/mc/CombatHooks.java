@@ -2,9 +2,9 @@ package dev.pvpanalysis.mc;
 
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.PvpAnalysis;
-import dev.pvpanalysis.core.combat.CombatSessionManager;
 import dev.pvpanalysis.core.model.ArmorPiece;
 import dev.pvpanalysis.core.model.DamageKind;
+import dev.pvpanalysis.core.model.DebuffThrow;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.model.ItemInfo;
@@ -26,6 +26,7 @@ import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,22 +34,28 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.ThrownPotion;
 import net.minecraft.world.entity.vehicle.MinecartTNT;
 import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +85,10 @@ public final class CombatHooks {
     private record Pose(double x, double z, float yaw, float pitch) {
     }
 
+    /** A lingering debuff on the ground, with how often it applied its effects to each player. */
+    private record DebuffCloud(UUID thrower, DebuffThrow debuff, Map<UUID, Integer> touched) {
+    }
+
     private static MinecraftServer server;
     private static PvpAnalysis core;
     /** The player right-clicking a block right now: the only way to attribute a respawn anchor explosion. */
@@ -91,8 +102,9 @@ public final class CombatHooks {
     private static final Map<UUID, Vec3> positions = new HashMap<>();
     /** Movement during the last tick, blocks per tick. Server-side delta movement is unreliable for players. */
     private static final Map<UUID, Vec3> velocities = new HashMap<>();
-    /** Players who popped a totem with no totem left in the offhand, to the tick of the pop. */
-    private static final Map<UUID, Long> retotemWatch = new HashMap<>();
+    /** Harmful potions in the air that were thrown during a fight. */
+    private static final Set<Entity> debuffPotions = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Map<Entity, DebuffCloud> debuffClouds = new WeakHashMap<>();
     /** Who placed each TNT minecart: a cart set off by a rail or a crash has no attacker of its own. */
     private static final Map<Entity, UUID> cartOwners = new WeakHashMap<>();
     /** The player inside {@code Player.attack} and the attack charge when the swing began. */
@@ -132,7 +144,8 @@ public final class CombatHooks {
         lastHurt.clear();
         positions.clear();
         velocities.clear();
-        retotemWatch.clear();
+        debuffPotions.clear();
+        debuffClouds.clear();
         cartOwners.clear();
         swinging = null;
     }
@@ -145,8 +158,8 @@ public final class CombatHooks {
             for (ServerPlayer p : s.getPlayerList().getPlayers()) {
                 trackMovement(p);
                 trackMotion(p);
+                trackKit(p);
             }
-            watchRetotems(s);
             core.tick(s.getTickCount());
             gone.keySet().removeIf(id -> !core.sessions.isAwaitingReturn(id));
         });
@@ -162,7 +175,6 @@ public final class CombatHooks {
             lastHurt.remove(id);
             positions.remove(id);
             velocities.remove(id);
-            retotemWatch.remove(id);
         });
     }
 
@@ -264,11 +276,9 @@ public final class CombatHooks {
 
     public static void totemPopped(ServerPlayer player, DamageSource source) {
         guard(() -> {
-            core.sessions.onTotemPop(player.getUUID(), uuid(attackerOf(source)));
-            // A totem still in the offhand (the popped one was in the main hand) leaves nothing to re-totem
-            if (!player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
-                retotemWatch.put(player.getUUID(), core.sessions.now());
-            }
+            // The popped totem is already gone. One still in the other hand leaves nothing to re-totem
+            core.sessions.onTotemPop(player.getUUID(), uuid(attackerOf(source)),
+                    !holdsTotem(player) && hasTotem(player));
         });
     }
 
@@ -332,6 +342,7 @@ public final class CombatHooks {
     public static void playerDying(ServerPlayer player, DamageSource source) {
         guard(() -> {
             if (killingLogger || !core.sessions.isInCombat(player.getUUID())) return;
+            if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) core.sessions.onUnstoppableDeath(player.getUUID());
             core.sessions.onDeath(player.getUUID(), uuid(attackerOf(source)), droppableItems(player));
         });
     }
@@ -370,8 +381,64 @@ public final class CombatHooks {
         if (entity instanceof AbstractArrow arrow && arrow.getOwner() instanceof ServerPlayer shooter) {
             guard(() -> core.sessions.onShot(shooter.getUUID()));
         }
+        if (entity instanceof ThrownPotion potion && potion.getOwner() instanceof ServerPlayer thrower) {
+            guard(() -> {
+                if (!ignored(thrower) && core.sessions.isInCombat(thrower.getUUID())
+                        && DebuffPotions.isDebuff(DebuffPotions.effects(potion.getItem()))) debuffPotions.add(potion);
+            });
+        }
         // Placed by hand on a rail: useItemOn is still running
         if (entity instanceof MinecartTNT && interacting != null) cartOwners.put(entity, interacting.getUUID());
+    }
+
+    /**
+     * A splash potion bursts; its effects are not applied yet.
+     *
+     * @param direct the entity it hit, which gets the full effect; null when it hit a block
+     */
+    public static void potionSplashed(ThrownPotion potion, Entity direct) {
+        guard(() -> {
+            if (!debuffPotions.remove(potion) || !(potion.getOwner() instanceof ServerPlayer thrower)) return;
+            Set<UUID> opponents = core.sessions.activeOpponents(thrower.getUUID());
+            if (opponents.isEmpty()) return; // everyone left or died while it was in the air
+            double opponent = 0;
+            double self = 0;
+            boolean bystander = false;
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                if (ignored(p)) continue;
+                double dose = DebuffPotions.splashDose(potion, p, p == direct);
+                if (p == thrower) self = dose;
+                else if (opponents.contains(p.getUUID())) opponent = Math.max(opponent, dose);
+                else bystander |= dose > 0;
+            }
+            // Aimed at someone outside this fight: neither a hit nor a miss
+            if (bystander && opponent == 0 && self == 0) return;
+            core.sessions.onDebuffSplash(thrower.getUUID(), opponent, self);
+        });
+    }
+
+    /** A lingering potion leaves its cloud. */
+    public static void potionCloud(ThrownPotion potion, Entity cloud) {
+        guard(() -> {
+            if (!debuffPotions.remove(potion) || !(potion.getOwner() instanceof ServerPlayer thrower)
+                    || core.sessions.activeOpponents(thrower.getUUID()).isEmpty()) return;
+            DebuffThrow debuff = core.sessions.onDebuffCloud(thrower.getUUID());
+            if (debuff != null) debuffClouds.put(cloud, new DebuffCloud(thrower.getUUID(), debuff, new HashMap<>()));
+        });
+    }
+
+    /** A lingering cloud is about to apply its effects to a player. */
+    public static void cloudTouched(AreaEffectCloud cloud, ServerPlayer player) {
+        guard(() -> {
+            DebuffCloud c = debuffClouds.get(cloud);
+            if (c == null || ignored(player)) return;
+            UUID id = player.getUUID();
+            boolean self = id.equals(c.thrower);
+            if (!self && !core.sessions.activeOpponents(c.thrower).contains(id)) return;
+            int times = c.touched.merge(id, 1, Integer::sum);
+            if (self) c.debuff.reachedSelf(times);
+            else c.debuff.reachedOpponent(times);
+        });
     }
 
     public static String itemId(ItemStack stack) {
@@ -461,16 +528,38 @@ public final class CombatHooks {
         else if (p.onGround()) core.sessions.onGrounded(id);
     }
 
-    private static void watchRetotems(MinecraftServer s) {
-        retotemWatch.entrySet().removeIf(e -> {
-            ServerPlayer p = s.getPlayerList().getPlayer(e.getKey());
-            if (p == null || !p.isAlive()) return true;
-            if (p.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
-                core.sessions.onTotemEquipped(e.getKey());
-                return true;
-            }
-            return core.sessions.now() - e.getValue() > CombatSessionManager.RETOTEM_MAX_TICKS;
-        });
+    /** The shield and the axe within reach, and the spare totem after a pop. */
+    private static void trackKit(ServerPlayer p) {
+        UUID id = p.getUUID();
+        if (!core.sessions.isInCombat(id)) return;
+        Inventory inventory = p.getInventory();
+        boolean shield = isShield(p.getOffhandItem());
+        boolean axe = isAxe(p.getOffhandItem());
+        for (int i = 0; i < Inventory.getSelectionSize(); i++) {
+            shield |= isShield(inventory.getItem(i));
+            axe |= isAxe(inventory.getItem(i));
+        }
+        core.sessions.onKit(id, shield, axe);
+        if (p.isAlive() && core.sessions.awaitsRetotem(id) && holdsTotem(p)) core.sessions.onTotemEquipped(id);
+    }
+
+    private static boolean isShield(ItemStack stack) {
+        return stack.getItem() instanceof ShieldItem;
+    }
+
+    private static boolean isAxe(ItemStack stack) {
+        return stack.getItem() instanceof AxeItem
+                || !stack.isEmpty() && WeaponKind.of(ItemConverter.id(stack)) == WeaponKind.AXE;
+    }
+
+    private static boolean holdsTotem(ServerPlayer p) {
+        return p.getMainHandItem().is(Items.TOTEM_OF_UNDYING) || p.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
+    }
+
+    /** Anywhere in the inventory, or on the cursor while it is being moved. */
+    private static boolean hasTotem(ServerPlayer p) {
+        return p.getInventory().contains(s -> s.is(Items.TOTEM_OF_UNDYING))
+                || p.containerMenu.getCarried().is(Items.TOTEM_OF_UNDYING);
     }
 
     private static boolean isSpear(ItemStack stack) {

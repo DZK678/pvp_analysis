@@ -85,9 +85,21 @@ public final class FightRecord {
         public double gearValue;
         public Map<String, Integer> consumables = new TreeMap<>();
         public int totemsPopped;
-        /** Totems put back into the offhand after a pop, and the mean ticks that took. */
+        /** Spare totems taken in hand within retotemWindowTicks of a pop, and the mean ticks that took. */
         public int retotems;
         public Double avgRetotemTicks;
+        /** Deaths within retotemFailTicks of a pop with a spare totem left in the inventory. */
+        public int failedRetotems;
+        /** Seen in the hotbar or the offhand during the fight; null in older records. */
+        public Boolean shieldInKit;
+        public Boolean axeInKit;
+        /** Harmful splash and lingering potions thrown (Turtle Master excluded) and their mean score, 0..1. */
+        public int debuffsThrown;
+        /** Throws that reached neither an opponent nor the thrower. */
+        public int debuffMisses;
+        /** Throws that reached the thrower, with or without an opponent. */
+        public int selfDebuffs;
+        public Double debuffQuality;
         public int healsUsed;
         public int wastedHeals;
         public int enemyHeals;
