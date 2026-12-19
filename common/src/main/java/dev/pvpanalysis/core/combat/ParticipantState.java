@@ -60,6 +60,8 @@ public final class ParticipantState {
     public int crits;
     public int combo;
     public int maxCombo;
+    /** Melee hits that belong to a combo (a streak of 3 or more). */
+    public int comboHits;
     public int shieldsDisabled;
     public int rangedShots;
     public int rangedHits;
@@ -138,6 +140,7 @@ public final class ParticipantState {
         meleeHits += o.meleeHits;
         crits += o.crits;
         maxCombo = Math.max(maxCombo, o.maxCombo);
+        comboHits += o.comboHits;
         shieldsDisabled += o.shieldsDisabled;
         rangedShots += o.rangedShots;
         rangedHits += o.rangedHits;

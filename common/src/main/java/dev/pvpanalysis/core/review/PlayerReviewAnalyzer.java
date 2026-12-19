@@ -6,6 +6,7 @@ import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
+import dev.pvpanalysis.core.rating.StyleCalculator;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.core.text.Texts;
 
@@ -98,11 +99,13 @@ public final class PlayerReviewAnalyzer {
         };
     }
 
-    /** The weakest part of Mechanics: crits, then combos, then techniques. */
+    /** The weakest part of Mechanics: crits (unless combos make up for them), then combos, then techniques. */
     private static Msg mechanicsTip(List<FightSample> window) {
         Double crits = FightProcessor.weightedMean(window, f -> f.critRate, f -> 1);
         Double combo = FightProcessor.weightedMean(window, f -> (double) f.maxCombo, f -> 1);
-        if (crits != null && crits < 0.4) return Texts.ADVICE_MECHANICS_CRITS.of(Math.round(crits * 100) + "%");
+        boolean comboFighter = combo != null && combo >= 3
+                && StyleCalculator.profile(window).tags().contains(StyleCalculator.COMBO_FIGHTER);
+        if (crits != null && crits < 0.4 && !comboFighter) return Texts.ADVICE_MECHANICS_CRITS.of(Math.round(crits * 100) + "%");
         if (combo != null && combo < 3) {
             return Texts.ADVICE_MECHANICS_COMBO.of(String.format(Locale.ROOT, "%.1f", combo));
         }

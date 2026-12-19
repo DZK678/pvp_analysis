@@ -16,6 +16,9 @@ public final class StyleCalculator {
     private record Tag(String coefficient, double threshold, String tag) {
     }
 
+    /** Fights through long combos of sprint hits, which cannot be crits. */
+    public static final String COMBO_FIGHTER = "combo_fighter";
+
     private static final List<Tag> TAGS = List.of(
             new Tag("mace", 0.4, "mace_specialist"),
             new Tag("shield_breaking", 0.4, "shield_breaker"),
@@ -24,7 +27,7 @@ public final class StyleCalculator {
             new Tag("aggression", 0.6, "aggressive"),
             new Tag("explosives", 0.4, "crystal_fighter"),
             new Tag("ranged", 0.4, "ranged_fighter"),
-            new Tag("combo", 0.5, "combo_fighter"),
+            new Tag("combo", 0.5, COMBO_FIGHTER),
             new Tag("mobility", 0.5, "mobile"),
             new Tag("sustain", 0.5, "sustain_heavy"),
             new Tag("technique", 0.5, "technical"),

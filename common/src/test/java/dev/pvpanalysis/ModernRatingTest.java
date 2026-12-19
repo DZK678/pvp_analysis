@@ -228,4 +228,48 @@ class ModernRatingTest {
         f.participants.add(p);
         return f;
     }
+
+    /** A fights B: {@code streaks} runs of {@code length} unanswered hits, B hits back after each one. */
+    private static ParticipantState streaks(int streaks, int length, boolean crits) {
+        Arena arena = new Arena().run(1);
+        arena.active(Arena.A, Arena.B);
+        for (int i = 0; i < streaks; i++) {
+            for (int j = 0; j < length; j++) {
+                arena.hit(Arena.A, Arena.B, 1);
+                if (crits) arena.sessions.onCrit(Arena.A, Arena.B);
+                arena.run(10);
+            }
+            arena.hit(Arena.B, Arena.A, 1).run(10);
+        }
+        return arena.sessions.sessions().iterator().next().participant(Arena.A);
+    }
+
+    @Test
+    void steadyCombosMakeUpForMissingCrits() {
+        ParticipantState combo = streaks(3, 6, false);
+        ParticipantState crits = streaks(3, 6, true);
+        assertEquals(0, combo.crits);
+        assertEquals(SkillCalculator.mechanics(crits), SkillCalculator.mechanics(combo), 1e-9,
+                "sprint hits cannot crit, so a steady combo is worth as much");
+    }
+
+    @Test
+    void oneLuckyComboDoesNotReplaceCrits() {
+        // Trading single hits apart from one 6-hit streak: only that share of the hits makes up for crits
+        ParticipantState p = streaks(18, 1, false);
+        p.maxCombo = 6;
+        p.comboHits = 6;
+        p.meleeHits = 24;
+        assertEquals(0.25, SkillCalculator.comboControl(p), 1e-9);
+        // A single 3-hit combo is steady but short
+        assertEquals(0.4, SkillCalculator.comboControl(streaks(1, 3, false)), 1e-9);
+        assertEquals(0, SkillCalculator.comboControl(streaks(6, 2, false)), 1e-9);
+    }
+
+    @Test
+    void combosNeverLowerTheCritPart() {
+        ParticipantState p = fighter(); // 50% crits
+        p.comboHits = 4;                // 40% of the hits in combos
+        assertEquals(0.4875, SkillCalculator.mechanics(p), 1e-9);
+    }
 }
