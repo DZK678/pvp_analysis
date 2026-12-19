@@ -52,7 +52,7 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the logi
 - Data and webhook JSON is snake_case from the `FightRecord` field names; renaming a field breaks history and the bot.
 - A metric not measured in a fight is `Double = null` (Gson omits it), not 0. Optional parts of Mechanics and style coefficients enter the average only where measured.
 - A golden apple is judged by `Meal` (health, absorption, saturation) from the state before its effects: `completeUsingItem` is hooked at HEAD. Instant health is judged by health alone.
-- Mechanics: `styleScore` (0.75 of the stronger of `critScore` / `comboScore`, 0.25 of the weaker), techniques, `shieldPlay`. The review never scolds the weaker style while the other is strong (`STRONG_STYLE`); from target tier LT2 it offers it as room to grow.
+- Mechanics: `styleScore` (0.75 of the stronger of `critScore` / `comboScore`, 0.25 of the weaker), techniques, `shieldPlay` (null when no opponent blocked). The review never scolds the weaker style while the other is strong (`STRONG_STYLE`); from target tier LT2 it offers it as room to grow.
 - `FightSample` stores what was decided at fight time (`weight`, `opponentEdge`, `scoreCeiling`); `SkillCalculator.skill` adds what depends on the window (consistency from 5 fights, the outlier discount). New sample fields need a default that changes nothing for old files.
 - `OpponentScaling` reads Skill and valid fights from before the fight, for both sides, and never Elo.
 - Armour wear is summed per hit (`ArmorPiece.lost` around `actuallyHurt`), never as a difference over the fight: Mending would hide it. The JSON key stays `armor_wear`.

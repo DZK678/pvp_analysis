@@ -20,7 +20,7 @@ public final class SkillCalculator {
         return total <= 0 ? 0.5 : dealt / total;
     }
 
-    // Mechanics parts. The first three always count; the optional ones join the average only when the fight
+    // Mechanics parts. Style and techniques always count; the optional ones join the average only when the fight
     // measured them, so a fight without that data scores exactly as before they existed.
     static final double STYLE = 0.50;
     static final double TECHNIQUES = 0.30;
@@ -45,9 +45,13 @@ public final class SkillCalculator {
         for (Map.Entry<Technique, Integer> e : p.techniques.entrySet()) techniques += e.getKey().weight * e.getValue();
         techniques = clamp(techniques / 4.0);
 
-        double score = styleScore(critScore(p), comboScore(p)) * STYLE + techniques * TECHNIQUES
-                + shieldPlay(p) * SHIELD_PLAY;
-        double weight = STYLE + TECHNIQUES + SHIELD_PLAY;
+        double score = styleScore(critScore(p), comboScore(p)) * STYLE + techniques * TECHNIQUES;
+        double weight = STYLE + TECHNIQUES;
+        Double shield = shieldPlay(p);
+        if (shield != null) {
+            score += shield * SHIELD_PLAY;
+            weight += SHIELD_PLAY;
+        }
         Double charge = avgAttackCharge(p);
         if (charge != null) {
             score += attackChargeScore(charge) * ATTACK_CHARGE;
@@ -178,8 +182,12 @@ public final class SkillCalculator {
                 + (1 - DOMINANT_STYLE) * Math.min(critScore, comboScore);
     }
 
-    /** Breaking a shield is worth 0.25, hitting the opponent before it is back another 0.5. */
-    static double shieldPlay(ParticipantState p) {
+    /**
+     * Breaking a shield is worth 0.25, hitting the opponent before it is back another 0.5. Null when no opponent
+     * blocked with a shield: there was nothing to break.
+     */
+    public static Double shieldPlay(ParticipantState p) {
+        if (p.hitsBlocked == 0 && p.shieldsDisabled == 0) return null;
         return clamp(0.25 * p.shieldsDisabled + 0.5 * p.punishedBreaks);
     }
 

@@ -125,6 +125,32 @@ class SmpBalanceTest {
         assertEquals(1, fighter(A).punishedBreaks, "too late");
     }
 
+    @Test
+    void shieldPlayCountsOnlyWhenTheOpponentBlocked() {
+        ParticipantState p = state();
+        p.meleeHits = 10;
+        p.crits = 6;
+        p.techniques.put(dev.pvpanalysis.core.technique.Technique.STUN_SLAM, 2);
+        assertNull(SkillCalculator.shieldPlay(p));
+        double earned = 0.75 * 0.5 + 0.75 * 0.3;
+        assertEquals(earned / 0.8, SkillCalculator.mechanics(p), 1e-9, "its weight goes to style and techniques");
+        p.hitsBlocked = 1;
+        assertEquals(0, SkillCalculator.shieldPlay(p), 1e-9);
+        assertEquals(earned, SkillCalculator.mechanics(p), 1e-9, "a shield that was never broken");
+    }
+
+    @Test
+    void blocksAreCountedForTheAttackerEvenBeforeTheFight() {
+        arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD);
+        arena.run(5).hit(A, B, 4);
+        assertEquals(1, fighter(A).hitsBlocked);
+        assertEquals(0, fighter(B).hitsBlocked, "A never blocked");
+        arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD);
+        assertEquals(2, fighter(A).hitsBlocked);
+        assertNotNull(SkillCalculator.shieldPlay(fighter(A)));
+        assertNull(SkillCalculator.shieldPlay(fighter(B)));
+    }
+
     private PlayerReview review(double level, double crit, double combo) {
         PlayerProfile p = new PlayerProfile(UUID.randomUUID(), "Alex", 1000);
         for (FightSample s : samples(5, level)) {

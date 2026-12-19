@@ -252,9 +252,9 @@ class ModernRatingTest {
         ParticipantState combo = streaks(3, 6, false);
         assertEquals(0, combo.crits);
         assertEquals(1, SkillCalculator.comboScore(combo), 1e-9);
-        // The three hits taken measure defense: 0 of 0.10 more weight
-        assertEquals(0.75 * 0.5 / 1.1, SkillCalculator.mechanics(combo), 1e-9, "the same as all crits without a combo");
-        assertEquals(0.5 / 1.1, SkillCalculator.mechanics(streaks(3, 6, true)), 1e-9, "both styles at once");
+        // The three hits taken measure defense: 0 of 0.10 more weight. No shields, so 0.20 less
+        assertEquals(0.75 * 0.5 / 0.9, SkillCalculator.mechanics(combo), 1e-9, "the same as all crits without a combo");
+        assertEquals(0.5 / 0.9, SkillCalculator.mechanics(streaks(3, 6, true)), 1e-9, "both styles at once");
     }
 
     @Test

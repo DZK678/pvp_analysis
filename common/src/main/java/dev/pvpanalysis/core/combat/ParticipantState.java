@@ -68,6 +68,8 @@ public final class ParticipantState {
     public int hitsDealt;
     public int hitsTaken;
     public int shieldsDisabled;
+    /** This player's hits stopped by an opponent's shield, shield breaks included. */
+    public int hitsBlocked;
     /** Axe shield breaks followed by a melee hit inside the punish window. */
     public int punishedBreaks;
     /** Crits inside the punish window. */
@@ -157,6 +159,7 @@ public final class ParticipantState {
         hitsDealt += o.hitsDealt;
         hitsTaken += o.hitsTaken;
         shieldsDisabled += o.shieldsDisabled;
+        hitsBlocked += o.hitsBlocked;
         punishedBreaks += o.punishedBreaks;
         punishCrits += o.punishCrits;
         rangedShots += o.rangedShots;

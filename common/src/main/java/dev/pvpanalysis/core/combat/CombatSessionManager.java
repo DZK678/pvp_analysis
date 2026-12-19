@@ -217,6 +217,7 @@ public final class CombatSessionManager {
         ParticipantState a = inSessionWith(attacker, victim);
         if (a == null) {
             openers.add(new Opener(victim, attacker, now, block));
+            openers.add(new Opener(attacker, victim, now, s -> s.hitsBlocked++));
             return;
         }
         ParticipantState v = tagged.get(attacker).participants.get(victim);
@@ -224,6 +225,7 @@ public final class CombatSessionManager {
         v.lastAttacker = attacker;
         v.notAfk = true;
         a.combo = 0;
+        a.hitsBlocked++;
         if (disabled) a.shieldsDisabled++;
         block.accept(v);
     }
