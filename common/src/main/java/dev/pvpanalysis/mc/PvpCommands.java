@@ -7,6 +7,7 @@ import com.mojang.brigadier.context.CommandContext;
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.cost.LossReport;
+import dev.pvpanalysis.core.export.Environment;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
@@ -65,7 +66,8 @@ public final class PvpCommands {
     private PvpCommands() {
     }
 
-    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+    /** @param environment goes into the metadata of exported datasets */
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher, Environment environment) {
         dispatcher.register(literal("pvp")
                 .requires(s -> core() != null && (s.hasPermission(OP_LEVEL) || mayUse(s)))
                 .then(literal("stats")
@@ -109,6 +111,8 @@ public final class PvpCommands {
                         .then(playerArg()
                                 .executes(c -> dossier(c, "30d"))
                                 .then(periodArg().executes(c -> dossier(c, word(c, "period"))))))
+                .then(literal("export-dataset").requires(s -> s.hasPermission(OP_LEVEL))
+                        .executes(c -> exportDataset(c.getSource(), environment)))
                 .then(literal("config").requires(s -> s.hasPermission(OP_LEVEL))
                         .executes(PvpCommands::listConfig)
                         .then(argument("key", StringArgumentType.string())
@@ -352,6 +356,17 @@ public final class PvpCommands {
         if (period == null) return fail(c.getSource(), Texts.PERIOD.of("7d, 30d"));
         return withPlayer(c, word(c, "player"), (s, profile) -> history(s,
                 () -> core().exportDossier(profile, period.days()), file -> line(s, Texts.DOSSIER.of(), lit(file.toString()))));
+    }
+
+    private static int exportDataset(CommandSourceStack s, Environment environment) {
+        return history(s, () -> core().exportDataset(environment), done -> {
+            if (done == null) {
+                fail(s, Texts.DATASET_EMPTY.of());
+                return;
+            }
+            Constants.LOG.info("{} exported {} fights to {}", s.getTextName(), done.fights(), done.file());
+            s.sendSuccess(() -> Chat.of(Texts.DATASET_DONE.of(done.fights(), done.file().toString())), false);
+        });
     }
 
     private interface Reply<T> {

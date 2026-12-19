@@ -132,6 +132,8 @@
   "pvp_analysis.config.header": "Конфіг",
   "pvp_analysis.config.unknown": "Невідомий параметр: %s",
   "pvp_analysis.config.error": "Помилка: %s",
+  "pvp_analysis.dataset.done": "Анонімний датасет збережено. Боїв: %s. Файл: %s",
+  "pvp_analysis.dataset.empty": "Поки немає боїв для експорту",
   "pvp_analysis.reset.notice": "Адміністратор скинув вашу PvP-статистику",
   "pvp_analysis.reset.done": "Статистику гравця %s скинуто",
   "pvp_analysis.reset.unknown": "Статистики гравця %s не знайдено",

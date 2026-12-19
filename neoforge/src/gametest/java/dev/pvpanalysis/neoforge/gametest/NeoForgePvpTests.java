@@ -84,4 +84,9 @@ public final class NeoForgePvpTests {
     public static void reset(GameTestHelper h) {
         PvpScenarios.reset(h);
     }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void exportDataset(GameTestHelper h) {
+        PvpScenarios.exportDataset(h, "neoforge");
+    }
 }

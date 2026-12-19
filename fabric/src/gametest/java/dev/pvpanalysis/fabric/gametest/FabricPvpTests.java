@@ -80,4 +80,9 @@ public final class FabricPvpTests implements FabricGameTest {
     public void reset(GameTestHelper h) {
         PvpScenarios.reset(h);
     }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void exportDataset(GameTestHelper h) {
+        PvpScenarios.exportDataset(h, "fabric");
+    }
 }

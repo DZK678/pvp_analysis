@@ -196,6 +196,10 @@ public final class Texts {
     public static final Text CONFIG_UNKNOWN = t("config.unknown", "Unknown setting: %s");
     public static final Text CONFIG_ERROR = t("config.error", "Error: %s");
 
+    // ---- /pvp export-dataset ----
+    public static final Text DATASET_DONE = t("dataset.done", "Anonymous dataset saved. Fights: %s. File: %s");
+    public static final Text DATASET_EMPTY = t("dataset.empty", "There are no fights to export yet");
+
     // ---- /pvp reset ----
     public static final Text RESET_NOTICE = t("reset.notice", "An admin has reset your PvP statistics");
     public static final Text RESET_DONE = t("reset.done", "Statistics of %s have been reset");

@@ -5,11 +5,13 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import dev.pvpanalysis.Constants;
+import dev.pvpanalysis.core.export.DatasetExporter;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -34,9 +36,9 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
 /**
- * players/&lt;uuid&gt;.json + fights_history.jsonl, and backups/ of them from full resets. Profiles live in memory (server thread). Writes run
- * in order on one background thread and history reads on another, so a long read never delays saving; a read first
- * waits for the writes queued before it.
+ * players/&lt;uuid&gt;.json + fights_history.jsonl, backups/ of them from full resets and exports/ of anonymous
+ * datasets. Profiles live in memory (server thread). Writes run in order on one background thread and history reads on
+ * another, so a long read never delays saving; a read first waits for the writes queued before it.
  */
 public final class StorageManager {
     /** Compact snake_case JSON shared by files and webhooks. */
@@ -46,7 +48,7 @@ public final class StorageManager {
 
     private static final String TIMESTAMP = "\"timestamp\":";
 
-    private static final DateTimeFormatter BACKUP_NAME = DateTimeFormatter.ofPattern("'reset-'yyyy-MM-dd_HH-mm-ss");
+    private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
     /** A history read that takes longer than this makes a full reset fail. */
     private static final int READ_TIMEOUT_SECONDS = 10;
 
@@ -54,6 +56,7 @@ public final class StorageManager {
     private final Path historyFile;
     private final Path dossiersDir;
     private final Path backupsDir;
+    private final Path exportsDir;
     private final Map<UUID, PlayerProfile> profiles = new HashMap<>();
     private final ExecutorService writeExecutor = thread("pvp-analysis-write");
     private final ExecutorService readExecutor = thread("pvp-analysis-read");
@@ -63,6 +66,7 @@ public final class StorageManager {
         this.historyFile = root.resolve("fights_history.jsonl");
         this.dossiersDir = root.resolve("dossiers");
         this.backupsDir = root.resolve("backups");
+        this.exportsDir = root.resolve("exports");
     }
 
     private static ExecutorService thread(String name) {
@@ -180,9 +184,7 @@ public final class StorageManager {
 
     private Path moveToBackup(long now) throws IOException {
         Files.createDirectories(backupsDir);
-        String name = BACKUP_NAME.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()));
-        Path backup = backupsDir.resolve(name);
-        for (int i = 2; Files.exists(backup); i++) backup = backupsDir.resolve(name + "-" + i);
+        Path backup = unused(backupsDir, "reset-", now, "");
         Files.createDirectory(backup);
         Path players = backup.resolve(playersDir.getFileName());
         boolean hadPlayers = Files.exists(playersDir);
@@ -194,6 +196,14 @@ public final class StorageManager {
             throw e;
         }
         return backup;
+    }
+
+    /** A path named after the server time that does not exist yet. */
+    private static Path unused(Path dir, String prefix, long now, String suffix) {
+        String name = prefix + FILE_TIME.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()));
+        Path path = dir.resolve(name + suffix);
+        for (int i = 2; Files.exists(path); i++) path = dir.resolve(name + "-" + i + suffix);
+        return path;
     }
 
     /** @param seconds 0 waits as long as it takes */
@@ -227,6 +237,30 @@ public final class StorageManager {
         submit(() -> FileUtil.writeAtomically(file, json));
     }
 
+    /**
+     * Writes an anonymous copy of the whole history, including fights from before a player's reset.
+     *
+     * @return null when there are no fights
+     */
+    public CompletableFuture<DatasetExporter.Result> exportDataset(JsonObject metadata, long now) {
+        // Taken on the write thread, so it is the end of a line
+        CompletableFuture<Long> size = CompletableFuture.supplyAsync(() -> {
+            try {
+                return Files.exists(historyFile) ? Files.size(historyFile) : 0L;
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }, writeExecutor);
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return DatasetExporter.export(historyFile, size.join(),
+                        unused(exportsDir, "dataset-", now, ".jsonl"), metadata);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }, readExecutor);
+    }
+
     /** The player's fights since the given time, but not from before a reset, newest first. */
     public CompletableFuture<List<FightRecord>> fightsSince(UUID player, long sinceMillis) {
         return query(player, sinceMillis, Integer.MAX_VALUE);
@@ -257,7 +291,7 @@ public final class StorageManager {
                     return result.size() < limit;
                 });
             } catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
+                throw new UncheckedIOException(e);
             }
             return result;
         }, readExecutor);

@@ -2,6 +2,7 @@ package dev.pvpanalysis.neoforge;
 
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.client.DossierClient;
+import dev.pvpanalysis.core.export.Environment;
 import dev.pvpanalysis.mc.CombatHooks;
 import dev.pvpanalysis.mc.PvpCommands;
 import dev.pvpanalysis.mc.menu.DossierMenus;
@@ -10,6 +11,7 @@ import dev.pvpanalysis.network.OpenDossierPayload;
 import dev.pvpanalysis.network.RequestDossierPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -36,7 +38,7 @@ public final class PvpAnalysisNeoForge {
         bus.addListener((ServerStartingEvent e) -> CombatHooks.serverStarting(e.getServer()));
         bus.addListener((ServerStoppingEvent e) -> CombatHooks.serverStopping());
         bus.addListener((ServerTickEvent.Post e) -> CombatHooks.serverTick(e.getServer()));
-        bus.addListener((RegisterCommandsEvent e) -> PvpCommands.register(e.getDispatcher()));
+        bus.addListener((RegisterCommandsEvent e) -> PvpCommands.register(e.getDispatcher(), environment()));
         DossierNetwork.setSender(new DossierNetwork.Sender() {
             @Override
             public boolean canSend(ServerPlayer player) {
@@ -48,6 +50,14 @@ public final class PvpAnalysisNeoForge {
                 PacketDistributor.sendToPlayer(player, payload);
             }
         });
+    }
+
+    private static Environment environment() {
+        return new Environment(version(Constants.MOD_ID), "neoforge", version("neoforge"), version("minecraft"));
+    }
+
+    private static String version(String mod) {
+        return ModList.get().getModContainerById(mod).orElseThrow().getModInfo().getVersion().toString();
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
