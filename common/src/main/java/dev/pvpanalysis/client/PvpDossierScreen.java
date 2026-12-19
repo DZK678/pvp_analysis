@@ -34,6 +34,7 @@ public final class PvpDossierScreen extends Screen {
     private static final int PAD = 8;
     private static final int ROW = 13;
     private static final String ELLIPSIS = "...";
+    private static final String TIP_MARKER = "» ";
     /** Offsets from the top of the panel. */
     private static final int HEADER_HEIGHT = 58;
     private static final int LADDER_TOP = 63;
@@ -203,10 +204,10 @@ public final class PvpDossierScreen extends Screen {
         g.renderOutline(x, columnsTop, width, columnsBottom - columnsTop, BORDER);
         g.drawString(font, title, x + 5, columnsTop + 5, GOLD, false);
         int bodyTop = columnsTop + COLUMN_TITLE_HEIGHT;
-        g.enableScissor(x + 1, bodyTop, x + width - 1, columnsBottom - 1);
+        int visible = DossierGeometry.visibleHeight(bodyTop, columnsBottom);
+        g.enableScissor(x + 1, bodyTop, x + width - 1, bodyTop + visible);
         int height = content.draw(bodyTop - scroll, width - 10);
         g.disableScissor();
-        int visible = columnsBottom - bodyTop;
         if (height > visible) {
             int thumb = Math.max(10, visible * visible / height);
             int thumbY = bodyTop + (visible - thumb) * scroll / Math.max(1, height - visible);
@@ -236,7 +237,7 @@ public final class PvpDossierScreen extends Screen {
                 g.fill(target, barY - 1, target + 1, barY + 3, 0xFFFFFFFF);
             }
             boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + ROW
-                    && mouseY >= columnsTop + COLUMN_TITLE_HEIGHT && mouseY < columnsBottom;
+                    && mouseY >= columnsTop + COLUMN_TITLE_HEIGHT && mouseY < columnsBottom - DossierGeometry.BOTTOM_PADDING;
             if (hovered && (!m.details().isEmpty() || font.width(label) > labelWidth)) {
                 tooltip.add(label);
                 for (Msg detail : m.details()) tooltip.add(Chat.of(detail));
@@ -266,7 +267,10 @@ public final class PvpDossierScreen extends Screen {
         y = section(g, x, y + 4, Component.translatable("screen.pvp_analysis.dossier.recommendations"), AQUA);
         if (view.recommendations().isEmpty()) y = wrapped(g, x, y, width, none, MUTED);
         for (Msg tip : view.recommendations()) {
-            y = wrapped(g, x, y, width, Component.literal("» ").append(Chat.of(tip)), MUTED) + 2;
+            // Further lines of a tip start under its text, not under the marker
+            g.drawString(font, TIP_MARKER, x, y, MUTED, false);
+            int indent = font.width(TIP_MARKER);
+            y = wrapped(g, x + indent, y, width - indent, Chat.of(tip), MUTED) + 2;
         }
         return y - startY;
     }
@@ -305,7 +309,7 @@ public final class PvpDossierScreen extends Screen {
 
     /** Keeps both columns inside their content, also after the window was resized. */
     private void clampScroll() {
-        int visible = columnsBottom - columnsTop - COLUMN_TITLE_HEIGHT;
+        int visible = DossierGeometry.visibleHeight(columnsTop + COLUMN_TITLE_HEIGHT, columnsBottom);
         leftScroll = DossierGeometry.clampScroll(leftScroll, leftContent, visible);
         rightScroll = DossierGeometry.clampScroll(rightScroll, rightContent, visible);
     }
