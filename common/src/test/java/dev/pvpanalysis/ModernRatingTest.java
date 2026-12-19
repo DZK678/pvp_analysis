@@ -45,7 +45,7 @@ class ModernRatingTest {
         p.crits = 5;
         p.maxCombo = 4;
         p.shieldsDisabled = 1;
-        p.maceDamage = 10;
+        p.maceHits = 2;
         p.techniques.put(Technique.STUN_SLAM, 1);
         return p;
     }

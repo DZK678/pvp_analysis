@@ -59,6 +59,7 @@ public final class ParticipantState {
     public final Set<UUID> poppedTotemOf = new HashSet<>();
 
     public double maceDamage;
+    public int maceHits;
     public double explosionDamage;
     public double rangedDamage;
     public int meleeHits;
@@ -167,6 +168,7 @@ public final class ParticipantState {
         o.burstTo.forEach((k, v) -> burstTo.merge(k, v, Double::sum));
         poppedTotemOf.addAll(o.poppedTotemOf);
         maceDamage += o.maceDamage;
+        maceHits += o.maceHits;
         explosionDamage += o.explosionDamage;
         rangedDamage += o.rangedDamage;
         meleeHits += o.meleeHits;

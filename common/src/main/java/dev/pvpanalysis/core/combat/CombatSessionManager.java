@@ -152,6 +152,7 @@ public final class CombatSessionManager {
                     a.spearDamage += hit.amount();
                 } else if (hit.weapon().weaponKind() == WeaponKind.MACE) {
                     a.maceDamage += hit.amount();
+                    a.maceHits++;
                 }
                 if (maceSmash) a.burstTo.merge(v.uuid, hit.amount(), Double::sum);
             }

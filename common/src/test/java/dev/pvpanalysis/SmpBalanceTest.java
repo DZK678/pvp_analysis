@@ -131,7 +131,7 @@ class SmpBalanceTest {
         p.meleeHits = 10;
         p.crits = 6;
         p.axeInKit = true;
-        p.maceDamage = 10;
+        p.maceHits = 2;
         p.techniques.put(dev.pvpanalysis.core.technique.Technique.STUN_SLAM, 2);
         assertNull(SkillCalculator.shieldPlay(p));
         double earned = 0.75 * 0.5 + 0.75 * 0.3;

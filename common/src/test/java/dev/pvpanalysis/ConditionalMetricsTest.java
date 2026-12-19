@@ -106,7 +106,7 @@ class ConditionalMetricsTest {
     }
 
     @Test
-    void maceAndSpearCountWhenTheyHitSomeone() {
+    void maceAndSpearCountFromTheSecondHit() {
         arena.gear.put(A, List.of(Arena.SWORD, Arena.MACE, Arena.SPEAR));
         arena.active(A, B).hit(A, B, 2);
         arena.sessions.onCrit(A, B);
@@ -114,11 +114,19 @@ class ConditionalMetricsTest {
         assertEquals(0.75, carried, 1e-9, "only carried");
         arena.hit(A, B, 2, DamageKind.MELEE, Arena.MACE, 0);
         arena.sessions.onCrit(A, B);
+        assertEquals(carried, SkillCalculator.mechanics(fighter(A)), 1e-9, "one hit may be a misclick");
+        arena.hit(A, B, 2, DamageKind.MELEE, Arena.MACE, 0);
+        arena.sessions.onCrit(A, B);
         assertTrue(SkillCalculator.mechanics(fighter(A)) < carried, "used without any technique");
 
         ParticipantState spear = critFighter();
         spear.spearHits = 1;
-        assertEquals(0.75 * 0.5 / 0.8, SkillCalculator.mechanics(spear), 1e-9);
+        assertEquals(0.75, SkillCalculator.mechanics(spear), 1e-9);
+        spear.techniques.put(Technique.SPEAR_MACE_COMBO, 4);
+        assertEquals((0.375 + 0.3) / 0.8, SkillCalculator.mechanics(spear), 1e-9, "one hit can still raise the score");
+        spear.techniques.clear();
+        spear.maceHits = 1;
+        assertEquals(0.75 * 0.5 / 0.8, SkillCalculator.mechanics(spear), 1e-9, "one hit with each");
     }
 
     // ---- Re-totem ----
@@ -239,7 +247,7 @@ class ConditionalMetricsTest {
         assertEquals((0.375 + 0.10) / 0.6, SkillCalculator.mechanics(p), 1e-9);
         p.debuffs.add(new DebuffThrow(0, 0));
         assertEquals(0.5, SkillCalculator.debuffQuality(p), 1e-9);
-        p.maceDamage = 5;
+        p.maceHits = 2;
         assertEquals((0.375 + 0.05) / 0.8, SkillCalculator.mechanics(p), 1e-9, "20% techniques + 10% debuffs");
         p.debuffs.clear();
         assertNull(SkillCalculator.debuffQuality(p));

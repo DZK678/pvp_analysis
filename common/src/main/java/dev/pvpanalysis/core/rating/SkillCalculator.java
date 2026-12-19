@@ -73,8 +73,8 @@ public final class SkillCalculator {
             weight += DEBUFFS;
             techniquesWeight -= DEBUFFS;
         }
-        // A mace or a spear that hit someone is judged by its techniques. Without them techniques are a bonus: they
-        // never cost a sword or axe fighter anything
+        // A mace or a spear in real use is judged by its techniques. Otherwise techniques are a bonus: they never cost
+        // a sword or axe fighter anything
         double techniques = techniqueScore(p);
         if (usedSpecialWeapon(p) || techniques > score / weight) {
             score += techniques * techniquesWeight;
@@ -97,9 +97,12 @@ public final class SkillCalculator {
         return clamp(sum / 4.0);
     }
 
+    /** Mace and spear hits from which a fight is judged by techniques; a single one may be a misclick. */
+    static final int MIN_SPECIAL_HITS = 2;
+
     /** Actual hits, not the hotbar: on an SMP a mace or a spear is often carried as a spare or to travel. */
     static boolean usedSpecialWeapon(ParticipantState p) {
-        return p.maceDamage > 0 || p.spearHits > 0;
+        return p.maceHits + p.spearHits >= MIN_SPECIAL_HITS;
     }
 
     /** Mean score of the harmful potions thrown; null when none was. */
