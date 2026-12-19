@@ -51,7 +51,7 @@ public final class DatasetExporter {
     static final List<String> BALANCE_SETTINGS = List.of(
             "combatTimeoutSeconds", "killOnCombatLog", "combatLogGraceSeconds", "ignoreTimeoutCombatLog",
             "combatLogMinDamage", "minMutualDamage", "minOneSidedDamage", "minFightSeconds", "afkSeconds",
-            "repeatOpponentCooldownMinutes", "repeatFightSkillWeight",
+            "repeatOpponentCooldownMinutes", "repeatFightSkillWeight", "ignoreOpGear", "maxWeaponAttackDamage",
             "skillWindow", "skillWeights", "quickFightMinWeight", "fullFightSeconds", "fullFightHits",
             "minFightsForConsistency", "outlierFightWeight", "armorTradeWeight", "opponentMinFights",
             "opponentFullFights", "opponentCeilingMargin", "weakOpponentWeight", "minFightsForTier", "tierThresholds",

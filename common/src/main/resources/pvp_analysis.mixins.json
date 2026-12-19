@@ -8,6 +8,7 @@
   },
   "mixins": [
     "AreaEffectCloudMixin",
+    "AttributeInstanceAccessor",
     "BlockItemMixin",
     "ConnectionMixin",
     "EntityMixin",

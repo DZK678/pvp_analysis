@@ -22,6 +22,9 @@ public final class CombatSession {
      * third player takes part, so nothing the players do mid-fight can turn a rated fight into a spar.
      */
     Set<UUID> sparPair;
+    /** Set once; a fight that broke a rule stays void even when the gear is put away. */
+    private VoidReason voidReason;
+    private String voidCulprit;
     final Map<UUID, ParticipantState> participants = new LinkedHashMap<>();
     final List<Defeat> defeats = new ArrayList<>();
 
@@ -38,6 +41,23 @@ public final class CombatSession {
     /** A training fight between two players who agreed to it: analysed, never rated or stored. */
     public boolean isSpar() {
         return sparPair != null;
+    }
+
+    /** Why this fight has no result; null when it counts. */
+    public VoidReason voidReason() {
+        return voidReason;
+    }
+
+    /** The name of the player {@link #voidReason} is about. */
+    public String voidCulprit() {
+        return voidCulprit;
+    }
+
+    /** The first reason is kept. */
+    void makeVoid(VoidReason reason, String culprit) {
+        if (voidReason != null || reason == null) return;
+        voidReason = reason;
+        voidCulprit = culprit;
     }
 
     public Collection<ParticipantState> participants() {

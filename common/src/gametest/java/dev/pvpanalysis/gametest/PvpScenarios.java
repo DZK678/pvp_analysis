@@ -20,6 +20,8 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.ClickEvent;
@@ -31,12 +33,16 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.EquipmentSlotGroup;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.entity.projectile.Arrow;
@@ -49,6 +55,9 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.Potion;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -67,6 +76,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -381,7 +391,7 @@ public final class PvpScenarios {
             b.invulnerableTime = 0;
             a.attack(b); // mace soon after the pearl landed
         });
-        h.runAtTickTime(READY + 90, b::kill);
+        h.runAtTickTime(READY + 90, () -> fallOutOfWorld(b));
         h.runAtTickTime(READY + 92, () -> {
             set(h, "spearItemPatterns", spears);
             FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
@@ -425,7 +435,7 @@ public final class PvpScenarios {
             b.hurt(a.damageSources().mobAttack(a), 4); // lowered: the sword in the main hand is no spear
             set(h, "spearItemPatterns", spears);
         });
-        h.runAtTickTime(READY + 5, b::kill);
+        h.runAtTickTime(READY + 5, () -> fallOutOfWorld(b));
         h.runAtTickTime(READY + 8, () -> {
             FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
             equal(h, "spear hits", 1, pa.spearHits);
@@ -481,7 +491,7 @@ public final class PvpScenarios {
             h.getLevel().explode(cart, null, null, cart.getX(), cart.getY(), cart.getZ(), 4.0F, false,
                     Level.ExplosionInteraction.NONE);
             cart.discard();
-            if (b.isAlive()) b.kill();
+            if (b.isAlive()) fallOutOfWorld(b);
         });
         h.runAtTickTime(READY + 47, () -> {
             FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
@@ -584,7 +594,7 @@ public final class PvpScenarios {
             equal(h, "absorption", 4F, a.getAbsorptionAmount());
             a.startUsingItem(InteractionHand.MAIN_HAND);
         });
-        h.runAtTickTime(READY + 72, b::kill);
+        h.runAtTickTime(READY + 72, () -> fallOutOfWorld(b));
         h.runAtTickTime(READY + 75, () -> {
             FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
             equal(h, "heals", 2, pa.healsUsed);
@@ -626,7 +636,7 @@ public final class PvpScenarios {
             a.attack(b);
             wear[1] = chest.getDamageValue();
         });
-        h.runAtTickTime(READY + 55, b::kill);
+        h.runAtTickTime(READY + 55, () -> fallOutOfWorld(b));
         h.runAtTickTime(READY + 58, () -> {
             FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
             FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
@@ -663,7 +673,7 @@ public final class PvpScenarios {
             a.addDeltaMovement(lunge); // a sword; not the stick, which another test may have made a spear
             a.setDeltaMovement(Vec3.ZERO);
         });
-        h.runAtTickTime(READY + 5, b::kill);
+        h.runAtTickTime(READY + 5, () -> fallOutOfWorld(b));
         h.runAtTickTime(READY + 8, () -> {
             equal(h, "lunges", 1, lastFight(b).participant(a.getUUID()).techniques.get("spear_lunge"));
             quit(a);
@@ -883,7 +893,7 @@ public final class PvpScenarios {
             leaveGround(b, JUMP + 0.2); // a real jump, with Jump Boost II
             land(b, JUMP + 0.2);
         });
-        h.runAtTickTime(READY + 42, b::kill);
+        h.runAtTickTime(READY + 42, () -> fallOutOfWorld(b));
         h.runAtTickTime(READY + 44, () -> {
             FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
             equal(h, "melee hits taken", 3, pb.meleeHitsTaken);
@@ -1060,6 +1070,193 @@ public final class PvpScenarios {
             h.assertFalse(text.contains("fighter_"), "a name is left");
             h.assertFalse(Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-").matcher(text).find(), "a uuid is left");
         }));
+    }
+
+    /** One kill per case: fights with gear beyond vanilla limits leave no record, the strongest legal ones do. */
+    public static void opGear(GameTestHelper h) {
+        ServerPlayer a = join(h, 4.5, 4.5);
+        Holder<Enchantment> density = h.getLevel().registryAccess().registryOrThrow(Registries.ENCHANTMENT)
+                .getHolderOrThrow(Enchantments.DENSITY);
+        ItemStack mace = new ItemStack(Items.MACE);
+        mace.enchant(density, 5);
+        ItemStack opMace = new ItemStack(Items.MACE);
+        opMace.enchant(density, 6);
+        ItemStack stick = withAttack(Items.STICK, EquipmentSlotGroup.MAINHAND, 100);
+        ItemStack legalStick = withAttack(Items.STICK, EquipmentSlotGroup.MAINHAND, 14);
+        ItemStack helmet = withAttack(Items.NETHERITE_HELMET, EquipmentSlotGroup.HEAD, 1);
+        int axe = 0;
+        a.getInventory().setItem(axe, new ItemStack(Items.NETHERITE_AXE));
+        a.getInventory().setItem(1, mace);
+        a.getInventory().setItem(2, opMace);
+        a.getInventory().setItem(3, stick);
+        a.getInventory().setItem(4, legalStick);
+        String name = a.getScoreboardName();
+        String attack = "attribute " + name + " minecraft:generic.attack_damage ";
+
+        List<GearCase> cases = List.of(
+                new GearCase("vanilla axe", true, v -> select(a, axe), v -> finish(a, v)),
+                new GearCase("one-shot with a Density V mace", true, v -> select(a, 1), v -> {
+                    smash(a, v);
+                    h.assertTrue(v.isDeadOrDying(), "the smash should kill at once");
+                }),
+                new GearCase("Density VI mace", false, v -> select(a, 2), v -> finish(a, v)),
+                new GearCase("ignoreOpGear is off", true, v -> set(h, "ignoreOpGear", "false"), v -> {
+                    finish(a, v);
+                    h.runAfterDelay(1, () -> set(h, "ignoreOpGear", "true"));
+                }),
+                new GearCase("weapon with 101 damage", false, v -> select(a, 3), v -> finish(a, v)),
+                new GearCase("its damage after a slot switch", false, v -> select(a, 3), v -> {
+                    select(a, axe);
+                    finish(a, v);
+                }),
+                new GearCase("weapon with 15 damage", true, v -> select(a, 4), v -> finish(a, v)),
+                new GearCase("a legal weapon of a moment ago", true, v -> select(a, 4), v -> {
+                    select(a, axe);
+                    finish(a, v);
+                }),
+                new GearCase("weapon put away before the kill", false, v -> select(a, 2), v -> {
+                    a.attack(v);
+                    select(a, axe);
+                    h.runAfterDelay(1, () -> finish(a, v));
+                }),
+                new GearCase("attack damage base", false, v -> run(h, attack + "base set 3", 4), v -> {
+                    finish(a, v);
+                    h.runAfterDelay(1, () -> run(h, attack + "base set 1", 4));
+                }),
+                new GearCase("attack damage modifier", false,
+                        v -> run(h, attack + "modifier add test:op 3 add_value", 4), v -> {
+                    finish(a, v);
+                    h.runAfterDelay(1, () -> run(h, attack + "modifier remove test:op", 4));
+                }),
+                new GearCase("helmet with attack damage", false, v -> v.setItemSlot(EquipmentSlot.HEAD, helmet),
+                        v -> finish(a, v)),
+                new GearCase("40 max health", false,
+                        v -> run(h, "attribute " + v.getScoreboardName() + " minecraft:generic.max_health base set 40", 4),
+                        v -> finish(a, v)),
+                new GearCase("Regeneration III", false,
+                        v -> v.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 2)), v -> finish(a, v)),
+                new GearCase("Instant Damage III", false, v -> {
+                }, v -> MobEffects.HARM.value().applyInstantenousEffect(a, a, v, 2, 1.0)),
+                new GearCase("Instant Damage II", true, v -> {
+                }, v -> {
+                    v.setHealth(1);
+                    MobEffects.HARM.value().applyInstantenousEffect(a, a, v, 1, 1.0);
+                }),
+                new GearCase("/effect instant_damage III", false, v -> a.attack(v), v -> run(h,
+                        "effect give " + v.getScoreboardName() + " minecraft:instant_damage 1 2", 4)),
+                // Last: the effects stay on a
+                new GearCase("Strength II, Turtle Master and an enchanted apple", true, v -> {
+                    a.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 1000, 1));
+                    v.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 1000, 3));
+                    v.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 1000, 3));
+                    v.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 1000, 1));
+                }, v -> finish(a, v)),
+                new GearCase("Strength III", false,
+                        v -> a.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 1000, 2)), v -> finish(a, v)));
+
+        List<String> failures = new ArrayList<>();
+        for (int i = 0; i < cases.size(); i++) {
+            GearCase c = cases.get(i);
+            ServerPlayer v = join(h, 1.5 + i % 6, i < 6 ? 1.5 : i < 12 ? 6.5 : 7.5);
+            int start = READY + i * 8;
+            h.runAtTickTime(start, () -> c.prepare.accept(v));
+            h.runAtTickTime(start + 2, () -> {
+                v.invulnerableTime = 0;
+                c.kill.accept(v);
+            });
+            h.runAtTickTime(start + 6, () -> {
+                h.assertTrue(v.isDeadOrDying(), c.name + ": should be dead");
+                h.assertFalse(CombatHooks.core().sessions.isEngaged(a.getUUID()), c.name + ": still fighting");
+                boolean recorded = CombatHooks.core().storage.lastFight(v.getUUID()).join() != null;
+                boolean profile = CombatHooks.core().storage.profile(v.getUUID()) != null;
+                if (recorded != c.counts || profile != c.counts) failures.add(c.name + " recorded: " + recorded);
+                quit(v);
+            });
+        }
+        h.runAtTickTime(READY + cases.size() * 8, () -> {
+            equal(h, "wrong cases", List.of(), failures);
+            quit(a);
+            h.succeed();
+        });
+    }
+
+    private record GearCase(String name, boolean counts, Consumer<ServerPlayer> prepare, Consumer<ServerPlayer> kill) {
+    }
+
+    private static ItemStack withAttack(Item item, EquipmentSlotGroup slot, double amount) {
+        ItemStack stack = new ItemStack(item);
+        stack.set(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.builder().add(Attributes.ATTACK_DAMAGE,
+                new AttributeModifier(ResourceLocation.parse("test:item"), amount, AttributeModifier.Operation.ADD_VALUE),
+                slot).build());
+        return stack;
+    }
+
+    /** Ends a fight without a blow of its own; {@code kill()} would cancel it. */
+    private static void fallOutOfWorld(ServerPlayer p) {
+        p.hurt(p.damageSources().fellOutOfWorld(), Float.MAX_VALUE);
+    }
+
+    /** A killing blow, whatever the charge of the attack. */
+    private static void finish(ServerPlayer a, ServerPlayer b) {
+        b.invulnerableTime = 0;
+        b.setAbsorptionAmount(0);
+        b.setHealth(0.1F);
+        a.attack(b);
+    }
+
+    /** {@code /kill}, game modes and an admin's hit end a fight at once. Changes the config, so it needs its own batch. */
+    public static void adminIntervention(GameTestHelper h) {
+        ServerPlayer a = join(h, 2.5, 2.5);
+        ServerPlayer b = join(h, 4.5, 2.5);
+        ServerPlayer c = join(h, 2.5, 6.5);
+        ServerPlayer d = join(h, 4.5, 6.5);
+        ServerPlayer admin = join(h, 6.5, 6.5);
+        admin.setGameMode(GameType.CREATIVE);
+        CombatSessionManager sessions = CombatHooks.core().sessions;
+
+        h.runAtTickTime(READY, () -> {
+            set(h, "silentTracking", "false");
+            exchange(a, b);
+            h.assertTrue(sessions.isInCombat(a.getUUID()), "a fights b");
+            run(h, "kill " + b.getScoreboardName(), 4);
+            h.assertTrue(b.isDeadOrDying(), "b should be dead");
+            cancelled(h, a, b.getScoreboardName() + " was killed by a command");
+            cancelled(h, b, b.getScoreboardName() + " was killed by a command");
+
+            exchange(c, d);
+            run(h, "gamemode creative " + d.getScoreboardName(), 4);
+            cancelled(h, c, d.getScoreboardName() + " is in Creative or Spectator");
+            d.setGameMode(GameType.SURVIVAL);
+            exchange(c, d);
+            run(h, "gamemode spectator " + c.getScoreboardName(), 4);
+            cancelled(h, d, c.getScoreboardName() + " is in Creative or Spectator");
+            c.setGameMode(GameType.SURVIVAL);
+            exchange(c, d);
+            c.invulnerableTime = 0;
+            admin.attack(c);
+            cancelled(h, d, admin.getScoreboardName() + " is in Creative or Spectator");
+        });
+        h.runAtTickTime(READY + 5, () -> {
+            for (ServerPlayer p : List.of(a, b, c, d, admin)) {
+                equal(h, "no record", null, CombatHooks.core().storage.lastFight(p.getUUID()).join());
+                equal(h, "no profile", null, CombatHooks.core().storage.profile(p.getUUID()));
+            }
+            // A fight that is already won is not lost to a command
+            finish(c, d);
+            h.assertTrue(d.isDeadOrDying(), "d should be dead");
+            run(h, "kill " + c.getScoreboardName(), 4);
+        });
+        h.runAtTickTime(READY + 10, () -> {
+            set(h, "silentTracking", "true");
+            equal(h, "outcome", Outcome.WIN, lastFight(c).participant(c.getUUID()).outcome);
+            for (ServerPlayer p : List.of(a, b, c, d, admin)) quit(p);
+            h.succeed();
+        });
+    }
+
+    private static void cancelled(GameTestHelper h, ServerPlayer p, String reason) {
+        h.assertFalse(CombatHooks.core().sessions.isEngaged(p.getUUID()), "the fight should be cancelled: " + reason);
+        h.assertTrue(chat(p).contains("Fight cancelled: " + reason), chat(p));
     }
 
     private static List<Component> messages(ServerPlayer p) {

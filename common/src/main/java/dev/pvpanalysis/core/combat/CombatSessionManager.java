@@ -572,6 +572,40 @@ public final class CombatSessionManager {
     }
 
     /**
+     * The player's fight goes on but will have no result. It is not closed at once: the damage already done would
+     * decide the next fight, which would count.
+     */
+    public void markVoid(UUID player, VoidReason reason) {
+        if (isInCombat(player)) tagged.get(player).makeVoid(reason, active(player).name);
+    }
+
+    public boolean isVoid(UUID player) {
+        CombatSession s = tagged.get(player);
+        return s != null && s.voidReason() != null;
+    }
+
+    public void cancel(UUID player, VoidReason reason) {
+        if (isInCombat(player)) cancel(player, reason, active(player).name);
+    }
+
+    /**
+     * Closes the player's fight right now, without a result for anyone in it. A fight that is already decided (no
+     * opponent is left) is not touched.
+     *
+     * @param culprit the name of the player the reason is about, who may be an outsider
+     */
+    public void cancel(UUID player, VoidReason reason, String culprit) {
+        if (!isInCombat(player)) return;
+        CombatSession s = tagged.get(player);
+        boolean contested = s.opponentsOf(player).stream().map(s.participants::get)
+                .anyMatch(o -> o.status == ParticipantState.Status.ACTIVE
+                        || o.status == ParticipantState.Status.DISCONNECTED);
+        if (!contested) return;
+        s.makeVoid(reason, culprit);
+        close(s);
+    }
+
+    /**
      * Drops every fight the player took part in, even one they have already lost, without a result for anyone in it:
      * the damage of the others cannot be told apart from theirs.
      *
@@ -622,6 +656,7 @@ public final class CombatSessionManager {
             tagged.replace(p.uuid, from, into);
         }
         into.defeats.addAll(from.defeats);
+        into.makeVoid(from.voidReason(), from.voidCulprit());
         breakSpar(into.sparPair, into);
         breakSpar(from.sparPair, into);
         return into;
