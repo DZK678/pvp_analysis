@@ -67,7 +67,7 @@ public final class FightProcessor {
             }
             // A combat logger who was not killed in-game pays with Elo only
             boolean eloOnly = p.combatLogged && !c.killOnCombatLog;
-            FightSample sample = sample(p, r, scaling.get(p.uuid), record.durationSeconds, nowMillis, c);
+            FightSample sample = sample(session, p, r, scaling.get(p.uuid), nowMillis, c);
             r.skillWeight = round3(sample.weight);
             r.opponentSkill = roundOrNull(scaling.get(p.uuid).opponentSkill());
             r.fightScore = round(SkillCalculator.fightScore(sample, c));
@@ -108,7 +108,7 @@ public final class FightProcessor {
         double totalDamage = totalDamage(session);
         for (ParticipantState p : session.participants()) {
             FightRecord.Participant r = describe(session, p, totalDamage);
-            FightSample sample = sample(p, r, scaling(session, p, byId, c), record.durationSeconds, nowMillis, c);
+            FightSample sample = sample(session, p, r, scaling(session, p, byId, c), nowMillis, c);
             r.fightScore = round(SkillCalculator.fightScore(sample, c));
             record.participants.add(r);
             samples.put(p.uuid, sample);
@@ -242,14 +242,14 @@ public final class FightProcessor {
         return r;
     }
 
-    private static FightSample sample(ParticipantState p, FightRecord.Participant r,
-                                      OpponentScaling opponents, double seconds, long now, PvpConfig c) {
+    private FightSample sample(CombatSession session, ParticipantState p, FightRecord.Participant r,
+                               OpponentScaling opponents, long now, PvpConfig c) {
         FightSample s = new FightSample();
         s.timestamp = now;
         s.repeat = r.repeatOpponent;
         s.opponentEdge = opponents.edge();
         s.scoreCeiling = opponents.ceiling();
-        s.weight = SkillCalculator.lengthWeight(seconds, p.hitsDealt + p.hitsTaken, c);
+        s.weight = SkillCalculator.lengthWeight(session.durationSeconds(), p.hitsDealt + p.hitsTaken, c);
         if (s.repeat) s.weight *= c.repeatFightSkillWeight;
         // Only wins: losing to a weaker player counts in full
         if (s.opponentEdge < 0 && r.outcome == Outcome.WIN) {
@@ -257,8 +257,15 @@ public final class FightProcessor {
         }
         s.damageRatio = SkillCalculator.damageTrade(p, c);
         s.mechanics = SkillCalculator.mechanics(p);
+        double opponentsSpent = 0;
+        double opponentsDealt = 0;
+        for (UUID id : session.opponentsOf(p.uuid)) {
+            ParticipantState o = session.participant(id);
+            opponentsSpent += costs.consumedValue(o.consumables, o.armorDurabilityLost);
+            opponentsDealt += o.dealt;
+        }
         s.efficiency = SkillCalculator.resourceEfficiency(r.consumedValue, p.dealt,
-                SkillCalculator.healEfficiency(p), c);
+                SkillCalculator.healEfficiency(p), opponentsSpent, opponentsDealt, c);
         s.consistency = SkillCalculator.consistency(r.outcome, p.defeats == 0);
         s.damageDealt = r.damageDealt;
         s.damageTaken = r.damageTaken;

@@ -69,6 +69,8 @@ Settings are stored in `config/pvp_analysis.json`. Changes made with `/pvp confi
 
 List values are written comma-separated; `[]` empties a list.
 
+When an update changes a default, the file is updated on the next start, but only where it still holds the old default. `configVersion` keeps track of that and is not a setting. Fights that are already rated keep their scores.
+
 | Key | Default | Description |
 |---|---|---|
 | `silentTracking` | `true` | Send players no unprompted messages |
@@ -92,6 +94,8 @@ List values are written comma-separated; `[]` empties a list.
 | `minFightsForConsistency` | `5` | Fights before Consistency counts in Skill Score |
 | `outlierFightWeight` | `0.35` | Lowest weight of the single worst fight; `1` turns this off |
 | `armorTradeWeight` | `0.3` | Largest share of armor wear in Damage Ratio; `0` turns it off |
+| `efficiencyCostReference` | `300` | Value of consumables per 100 damage at which Resource Efficiency is 0.5 |
+| `armorWearPointValue` | `0` | Price of one lost armor point in the spent value and Resource Efficiency |
 | `opponentMinFights` / `opponentFullFights` | `3` / `5` | Valid fights from which an opponent's Skill starts to count, and counts fully |
 | `opponentCeilingMargin` | `250` | A fight can't score above the opponent's Skill plus this |
 | `weakOpponentWeight` | `0.5` | Weight of a win over a far weaker opponent |
@@ -117,7 +121,7 @@ Damage, deaths and drops in a spar are real. Leaving in the middle of one costs 
 - **No death** means a draw: Skill Score is updated, Elo is not.
 - **Combat logging** is an Elo loss, unless the player was AFK or had no opponent left in the fight. The quitter's Skill Score stays the same unless `killOnCombatLog` is on.
 - **Repeat opponents** on cooldown don't affect Elo, and the fight has a weight of 0.25 in Skill Score.
-- **Mechanics** is made of fighting style (50%), techniques (up to 30%) and shield play (20%). Only style always counts. A part the fight gave no reason to judge is left out, and its weight goes to the others. Attack charge, defense and re-totem speed join only in fights where they were measured: attack charge (15%: none at 50% charge or less, full from 90%), defense (10%: parry rate and jump-resets, where resetting half of the hits taken is already perfect, plus a bonus per blocked mace smash) and re-totem speed (10%: full at 4 ticks or less, none from 40, and a failed re-totem counts as 40).
+- **Mechanics** is made of fighting style (50%), techniques (up to 30%) and shield play (20%). Only style always counts. A part the fight gave no reason to judge is left out, and its weight goes to the others. Attack charge, defense and re-totem speed join only in fights where they were measured: attack charge (15%: none at 50% charge or less, full from 90%), defense (10%: a plain shield block is worth 0.6 and a parry 1, jump-resets follow a soft curve where resetting 20% of the hits taken gives 0.75 and 40% is perfect, plus a bonus per blocked mace smash) and re-totem speed (10%: full at 4 ticks or less, none from 40, and a failed re-totem counts as 40).
   - **Techniques** are the weighted sum of techniques / 4, up to 1. They are judged only if you landed at least 2 mace or spear hits (counted together); carrying one or a single stray hit is not enough. In any other fight they count only when they raise the score, so a plain sword or axe fight loses nothing.
   - **Debuffs:** if you threw harmful potions, 10 of the 30 points of Techniques go to their quality. See [Debuff potions](#debuff-potions).
   - **Fighting style** is `0.75 * max(crit, combo) + 0.25 * min(crit, combo)`. A sprint hit can't be a crit, so one strong style is enough for most tiers, and mastering both is needed for a full score.
@@ -132,7 +136,9 @@ Damage, deaths and drops in a spar are real. Leaving in the middle of one costs 
   - Against a stronger opponent, Damage Ratio and Mechanics are lifted: `x + 0.5 * edge * x * (1 - x)`, and half of that for Mechanics. An even trade gains up to 62 points, and being crushed gains nothing.
   - A win over a weaker opponent has up to half the weight.
   - No fight scores above the opponent's Skill + 250, or above the Skill you had already proven if that's higher.
-- **Resource Efficiency** loses up to 30% for wasted heals and for healing an opponent.
+- **Resource Efficiency** starts from the value of the consumables spent per 100 damage: 0.5 at `efficiencyCostReference`, 1 when nothing was spent. Armor wear isn't part of it, because Damage Ratio already judges it. Then:
+  - Heals: at 70% heal efficiency nothing changes. Cleaner heals close up to 25% of the gap to 1; wasted heals and healing an opponent take away up to 50%.
+  - Comparison: spending less per 100 damage than the opponents closes up to another 25% of the gap. It counts in full once they spent 60 (four golden apples). Spending more than them costs nothing, so a quickdrop never hurts the winner.
 
 ## Tiers and review
 
@@ -151,19 +157,19 @@ Change them with `/pvp config tierThresholds.HT3 720`. They must increase from `
 | `damage_ratio` | Dealt / (dealt + taken), with armor wear in long fights | Same as value |
 | `attack_charge` | Mean attack charge | 0 at 50% charge, 1 at 90% |
 | `mechanics` | The Mechanics part of Skill Score | Same as value |
-| `defense` | Parries (only if you blocked), jump-resets and blocked mace smashes | Same as value |
+| `defense` | Shield blocks and parries (only if you blocked), jump-resets and blocked mace smashes | Same as value |
 | `retotem` | Mean re-totem ticks, with a failed one counted as 40 | 1 at 4 ticks, 0 at 40 |
 | `heal_efficiency` | Useful heals / all heals | Same as value |
 | `consistency` | Win part (60%) plus survival part (40%), from 5 fights | Same as value |
 
-Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness. Players with no shield in any known fight are not told to use one. If at least 40% of 3 or more debuff potions missed or also hit the thrower, there is a tip for that too.
+Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness. Crits are scored on the same curve as in Mechanics. While strong combos carry a player's style, crits below the target are shown without a score instead of as a failure. Players with no shield in any known fight are not told to use one. If at least 40% of 3 or more debuff potions missed or also hit the thrower, there is a tip for that too.
 
 ## Dossier menu
 
 `/pvp menu [player]` shows the same data as `/pvp stats` and `/pvp review` in one window. Players can also click **[Open menu]** under the output of those two commands. What opens depends on the client:
 
 - **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the tier ladder `LT6 → … → HT1` with your tier highlighted and a bar showing progress to the next one. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. The right column has strengths, weaknesses with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it.
-- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (weaknesses), book (tips). A green name means the metric is at the target tier, red means below, grey means no data. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
+- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (weaknesses), book (tips). A green name means the metric is at the target tier, red means below, yellow means not scored, grey means no data. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
 
 **Open PvP dossier** opens your own dossier with a key. It's unbound by default; set it in *Options → Controls → Key Binds → PvP Analysis*. It needs the same permission as `/pvp menu` and works once a second at most.
 
@@ -183,7 +189,7 @@ Techniques appear under `techniques` in the fight record, counted per fight. The
 | `wind_burst_chain` | Two or more mace smashes in a row without touching the ground, counted once per chain | `windBurstChainTicks` (60, longest gap) |
 | `pearl_mace` | A mace hit soon after an ender pearl teleport | `pearlMaceTicks` (30) |
 | `mace_block` | A falling mace smash stopped with a shield (credited to the defender) | `minSlamFallDistance` (1.5) |
-| `shield_parry` | A block made soon after raising the shield, not by holding it up | `shieldParryMinTicks` / `shieldParryMaxTicks` (2 / 8) |
+| `shield_parry` | A block made soon after raising the shield, not by holding it up | `shieldParryMinTicks` / `shieldParryMaxTicks` (2 / 11) |
 | `jump_reset` | A jump right after taking melee damage, to cut the knockback | `jumpResetTicks` (4) |
 | `cobweb_trap` | A cobweb placed near an opponent you are fighting | `cobwebTrapRadius` (2.5) |
 | `spear_jab` | A spear jab that lands from far melee range | `spearJabMinDistance` (2.5) |
@@ -215,7 +221,7 @@ Splash and lingering potions with a harmful effect are scored when they are thro
 Notes:
 
 - A shield block just before the first damage of a fight still counts for that fight.
-- Vanilla shields block only from the 5th tick after being raised, so on 1.21.1 a parry falls between ticks 5 and 8.
+- Vanilla shields block only from the 5th tick after being raised, so on 1.21.1 a parry falls between ticks 5 and 11: a window of 0.35 s, which leaves room for the ping.
 - The server sees jumps through movement packets. A jump in the same tick as the hit counts if it arrives after the hit. Being lifted by knockback is not a jump: the first tick must rise by the full jump height, so a jump cut short by a low ceiling or a cobweb is not counted.
 - A TNT minecart set off by a rail or a crash has no attacker in vanilla. Its damage goes to the player who placed the cart, or to the shooter if a flaming arrow set it off.
 

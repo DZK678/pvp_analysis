@@ -104,6 +104,33 @@ class OpenDossierPayloadTest {
     }
 
     @Test
+    void critsAreNotAFailureForAComboFighter() {
+        DossierView.Metric crits = metric(view(stylist(0.15, 0.4, 0.9)), "crit_rate");
+        assertEquals("15%", crits.value().english());
+        assertNull(crits.score(), "no bar, so nothing to paint red");
+        assertEquals(0.4, metric(view(stylist(0.15, 0.4, 0.5)), "crit_rate").score(), 1e-9, "no strong style yet");
+    }
+
+    @Test
+    void critsAreScoredLikeInMechanics() {
+        assertEquals(0.75, metric(view(stylist(0.3, 0.75, 0.2)), "crit_rate").score(), 1e-9);
+        assertEquals(0.75, metric(view(stylist(0.3, null, null)), "crit_rate").score(), 1e-9, "a fight from before");
+        assertEquals(0.95, metric(view(stylist(0.5, 0.95, 1.0)), "crit_rate").score(), 1e-9, "good at both");
+    }
+
+    /** Skill 600, so the review targets HT3 (0.71). */
+    private PlayerProfile stylist(double critRate, Double critScore, Double comboScore) {
+        PlayerProfile p = profile(c, 12, 0.6);
+        for (FightSample s : p.samples) {
+            s.critRate = critRate;
+            s.critScore = critScore;
+            s.comboScore = comboScore;
+            s.maxCombo = 1;
+        }
+        return p;
+    }
+
+    @Test
     void longDataIsCutWhenWrittenAndRefusedWhenRead() {
         DossierView v = view(profile(c, 12, 0.6));
         List<Msg> many = new ArrayList<>(Collections.nCopies(100, Msg.literal("x".repeat(2000))));

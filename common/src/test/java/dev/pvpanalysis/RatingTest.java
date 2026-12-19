@@ -93,7 +93,7 @@ class RatingTest {
         assertEquals(0.5, SkillCalculator.damageRatio(10, 10), 1e-9);
         assertEquals(0.75, SkillCalculator.damageRatio(30, 10), 1e-9);
         assertEquals(1, SkillCalculator.resourceEfficiency(0, 50, c), 1e-9);
-        assertEquals(0.5, SkillCalculator.resourceEfficiency(150, 100, c), 1e-9);
+        assertEquals(0.5, SkillCalculator.resourceEfficiency(300, 100, c), 1e-9);
         assertEquals(0, SkillCalculator.resourceEfficiency(0, 0, c), 1e-9);
         assertEquals(1, SkillCalculator.consistency(Outcome.WIN, true), 1e-9);
         assertEquals(0.7, SkillCalculator.consistency(Outcome.DRAW, true), 1e-9);

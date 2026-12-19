@@ -124,15 +124,15 @@ public final class PlayerReviewAnalyzer {
     }
 
     /** From this score a style carries a player. */
-    private static final double STRONG_STYLE = 0.6;
+    static final double STRONG_STYLE = 0.6;
 
     /**
      * Crits and combos are two styles and one is enough, so a player is never told to fix the weaker one while the
      * other is strong. Only towards the top tiers is the second style offered as room to grow.
      */
     private static Msg mechanicsTip(List<FightSample> window, boolean highTier) {
-        double crits = mean(window, f -> f.critScore != null ? f.critScore : SkillCalculator.critScore(f.critRate));
-        double combos = mean(window, f -> f.comboScore != null ? f.comboScore : SkillCalculator.comboLength(f.maxCombo));
+        double crits = critStyle(window);
+        double combos = comboStyle(window);
         if (Math.max(crits, combos) >= STRONG_STYLE) {
             if (highTier && Math.min(crits, combos) < STRONG_STYLE) {
                 return crits > combos ? Texts.ADVICE_MECHANICS_SECOND_COMBO.of() : Texts.ADVICE_MECHANICS_SECOND_CRITS.of();
@@ -145,6 +145,16 @@ public final class PlayerReviewAnalyzer {
                     String.format(Locale.ROOT, "%.1f", mean(window, f -> (double) f.maxCombo)));
         }
         return Texts.ADVICE_MECHANICS_CRITS.of(Math.round(mean(window, f -> f.critRate) * 100) + "%");
+    }
+
+    /** Mean crit score of the window; fights from before it was stored fall back to the crit rate. */
+    static double critStyle(List<FightSample> window) {
+        return mean(window, f -> f.critScore != null ? f.critScore : SkillCalculator.critScore(f.critRate));
+    }
+
+    /** Mean combo score of the window; fights from before it was stored fall back to the longest streak. */
+    static double comboStyle(List<FightSample> window) {
+        return mean(window, f -> f.comboScore != null ? f.comboScore : SkillCalculator.comboLength(f.maxCombo));
     }
 
     private static double mean(List<FightSample> window, Function<FightSample, Double> value) {

@@ -20,6 +20,14 @@ final class DossierGeometry {
         return Math.abs(centerA - centerB) < (widthA + widthB) / 2 + 2;
     }
 
+    /** Free space between the text of a column and its bottom border. */
+    static final int BOTTOM_PADDING = 6;
+
+    /** Height of the scrolled text in a column whose body starts at top and whose border is at bottom. */
+    static int visibleHeight(int top, int bottom) {
+        return Math.max(0, bottom - BOTTOM_PADDING - top);
+    }
+
     static int clampScroll(int scroll, int content, int visible) {
         return Math.max(0, Math.min(scroll, Math.max(0, content - visible)));
     }

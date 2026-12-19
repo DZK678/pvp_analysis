@@ -105,6 +105,14 @@ class ModernTechniqueTest {
     }
 
     @Test
+    void parryWindowLeavesRoomForPing() {
+        arena.hit(B, A, 1);
+        arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD, 11, 0);
+        arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD, 12, 0);
+        assertEquals(1, finish(B).shieldParries);
+    }
+
+    @Test
     void blockJustBeforeFirstDamageBelongsToFight() {
         arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD, 3, 0);
         arena.run(10).hit(A, B, 5);

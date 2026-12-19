@@ -35,6 +35,16 @@ class DossierGeometryTest {
     }
 
     @Test
+    void lastLineKeepsClearOfTheBottomBorder() {
+        int visible = DossierGeometry.visibleHeight(100, 200);
+        int content = 150;
+        int scroll = DossierGeometry.clampScroll(999, content, visible);
+        assertEquals(200 - DossierGeometry.BOTTOM_PADDING, 100 - scroll + content, "end of the text, fully scrolled");
+        assertTrue(DossierGeometry.BOTTOM_PADDING >= 5);
+        assertEquals(0, DossierGeometry.visibleHeight(100, 90), "a window too low for any text");
+    }
+
+    @Test
     void scrollStaysInsideTheContent() {
         assertEquals(50, DossierGeometry.clampScroll(80, 150, 100), "content got shorter or the window taller");
         assertEquals(0, DossierGeometry.clampScroll(80, 90, 100));
