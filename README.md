@@ -155,7 +155,7 @@ Notes:
 
 - A shield block just before the first damage of a fight still counts for that fight.
 - Vanilla shields block only from the 5th tick after being raised, so on 1.21.1 a parry falls between ticks 5 and 8.
-- The server sees jumps through movement packets. A jump in the same tick as the hit counts if it arrives after the hit.
+- The server sees jumps through movement packets. A jump in the same tick as the hit counts if it arrives after the hit. Being lifted by knockback is not a jump: the first tick must rise by the full jump height, so a jump cut short by a low ceiling or a cobweb is not counted.
 - A TNT minecart set off by a rail or a crash has no attacker in vanilla. Its damage goes to the player who placed the cart, or to the shooter if a flaming arrow set it off.
 
 Per-fight metrics in the fight record. A value that couldn't be measured in that fight (no melee hits, no totem popped) is left out of the JSON.

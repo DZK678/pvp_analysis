@@ -4,6 +4,7 @@ import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.WeaponKind;
+import dev.pvpanalysis.core.technique.TechniqueDetector;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -13,6 +14,7 @@ import static dev.pvpanalysis.Arena.B;
 import static dev.pvpanalysis.Arena.C;
 import static dev.pvpanalysis.Arena.MACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -110,6 +112,17 @@ class ModernTechniqueTest {
         arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD, 3, 0);
         arena.run(41).hit(A, B, 5);
         assertEquals(0, finish(B).shieldBlocks, "too old to be part of the fight");
+    }
+
+    @Test
+    void knockbackIsNotAJump() {
+        double jump = 0.42F;
+        assertTrue(TechniqueDetector.isJump(0.42, jump));
+        assertTrue(TechniqueDetector.isJump(0.62, jump + 0.2), "Jump Boost II");
+        assertFalse(TechniqueDetector.isJump(0.3608, jump), "a plain hit");
+        assertFalse(TechniqueDetector.isJump(0.4, jump), "the vanilla maximum for hits");
+        assertFalse(TechniqueDetector.isJump(0.4, jump + 0.2), "a hit with Jump Boost II");
+        assertFalse(TechniqueDetector.isJump(1.1, jump), "thrown up by a wind charge");
     }
 
     @Test

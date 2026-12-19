@@ -10,6 +10,7 @@ import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.model.WeaponKind;
 import dev.pvpanalysis.core.technique.SpearMatcher;
+import dev.pvpanalysis.core.technique.TechniqueDetector;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.core.text.Texts;
 import dev.pvpanalysis.mixin.PlayerListInvoker;
@@ -264,9 +265,10 @@ public final class CombatHooks {
         if (swinging == player) swinging = null;
     }
 
-    public static void jumped(ServerPlayer player) {
+    /** Being knocked up is not a jump, and not activity of the player either. */
+    public static void leftGround(ServerPlayer player, double rise, double jumpPower) {
         guard(() -> {
-            if (!ignored(player)) core.sessions.onJump(player.getUUID());
+            if (!ignored(player) && TechniqueDetector.isJump(rise, jumpPower)) core.sessions.onJump(player.getUUID());
         });
     }
 

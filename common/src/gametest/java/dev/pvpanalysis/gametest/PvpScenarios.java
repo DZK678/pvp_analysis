@@ -20,6 +20,10 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -54,6 +58,8 @@ public final class PvpScenarios {
     public static final int TIMEOUT = 400;
     /** Longer than the 60 tick spawn protection. */
     private static final int READY = 70;
+    /** How far a jump lifts a player in its first tick. */
+    private static final double JUMP = 0.42F;
     private record Link(Connection connection, EmbeddedChannel channel) {
     }
 
@@ -310,7 +316,8 @@ public final class PvpScenarios {
             a.attack(b); // full charge, starts the fight
         });
         h.runAtTickTime(READY + 42, () -> {
-            b.jumpFromGround(); // two ticks after the hit: jump-reset
+            leaveGround(b, JUMP); // two ticks after the hit: jump-reset
+            land(b, JUMP);
             b.invulnerableTime = 0;
             a.attack(b); // spam click
         });
@@ -622,6 +629,76 @@ public final class PvpScenarios {
         });
     }
 
+    /** Knockback lifts the victim off the ground just like a jump does, but it is not a jump-reset. */
+    public static void knockbackIsNotAJump(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.IRON_SWORD));
+
+        h.runAtTickTime(READY, () -> {
+            face(a, b);
+            select(a, 0);
+            b.setOnGround(true);
+            a.attack(b);
+            takeKnockback(h, b);
+        });
+        h.runAtTickTime(READY + 20, () -> {
+            b.invulnerableTime = 0;
+            b.setOnGround(true);
+            a.setSprinting(true); // the strongest knockback
+            a.attack(b);
+            takeKnockback(h, b);
+        });
+        h.runAtTickTime(READY + 40, () -> {
+            heal(b);
+            b.invulnerableTime = 0;
+            b.setOnGround(true);
+            a.attack(b);
+            b.addEffect(new MobEffectInstance(MobEffects.JUMP, 100, 1));
+            leaveGround(b, JUMP + 0.2); // a real jump, with Jump Boost II
+            land(b, JUMP + 0.2);
+        });
+        h.runAtTickTime(READY + 42, b::kill);
+        h.runAtTickTime(READY + 44, () -> {
+            FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
+            equal(h, "melee hits taken", 3, pb.meleeHitsTaken);
+            equal(h, "jump resets", 1, pb.jumpResets);
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    /** Moves the player as its client would after the knockback the server has just sent. */
+    private static void takeKnockback(GameTestHelper h, ServerPlayer p) {
+        double rise = lastSent(p, ClientboundSetEntityMotionPacket.class).getYa();
+        h.assertTrue(rise > 0.3 && rise <= 0.4, "knockback should lift the player: " + rise);
+        leaveGround(p, rise);
+        land(p, rise);
+    }
+
+    /** The movement packet of the first tick in the air. */
+    private static void leaveGround(ServerPlayer p, double rise) {
+        double y = p.getY() + rise;
+        p.setOnGround(true);
+        p.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(p.getX(), y, p.getZ(), false));
+        if (Math.abs(p.getY() - y) > 1e-6) throw new IllegalStateException("the movement was ignored");
+    }
+
+    private static void land(ServerPlayer p, double height) {
+        p.connection.handleMovePlayer(
+                new ServerboundMovePlayerPacket.Pos(p.getX(), p.getY() - height, p.getZ(), true));
+    }
+
+    /** The last packet of this type sent to a fake client. */
+    private static <T> T lastSent(ServerPlayer p, Class<T> type) {
+        LINKS.get(p).channel.flushOutbound(); // the server only flushes at the end of a tick
+        T last = null;
+        for (Object packet : LINKS.get(p).channel.outboundMessages()) if (type.isInstance(packet)) last = type.cast(packet);
+        if (last == null) throw new IllegalStateException("no " + type.getSimpleName() + " was sent");
+        return last;
+    }
+
     private static ServerPlayer join(GameTestHelper h, double x, double z) {
         GameProfile profile = new GameProfile(UUID.randomUUID(), "fighter_" + NAMES.incrementAndGet());
         ServerPlayer player = connect(h, profile, x, z);
@@ -643,6 +720,9 @@ public final class PvpScenarios {
         h.getLevel().getServer().setPvpAllowed(true);
         Vec3 pos = h.absoluteVec(new Vec3(x, 2, z));
         player.teleportTo(pos.x, pos.y, pos.z);
+        // Movement is ignored until the client confirms the last teleport
+        player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(
+                lastSent(player, ClientboundPlayerPositionPacket.class).getId()));
         return player;
     }
 
