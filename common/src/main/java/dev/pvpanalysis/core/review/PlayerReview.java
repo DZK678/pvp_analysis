@@ -40,5 +40,12 @@ public final class PlayerReview {
         public double target;
         /** Distance between value and target in the metric's unit: lead for strengths, shortfall for weaknesses. */
         public double gap;
+        /**
+         * The three numbers as players see them, formatted before the fields above were rounded: rounding twice would
+         * turn 62.47% into 63%.
+         */
+        public transient Msg valueText;
+        public transient Msg targetText;
+        public transient Msg gapText;
     }
 }

@@ -154,7 +154,7 @@ public final class PvpDossierScreen extends Screen {
                 .getVisualOrderText();
     }
 
-    /** LT6 → HT1 with the reached tiers filled, the current one highlighted and a bar of progress to the next. */
+    /** LT6 → HT1 with the reached tiers filled, the current one highlighted and a bar up to the player's place on it. */
     private void renderLadder(GuiGraphics g) {
         int x = left + PAD;
         int y = top + LADDER_TOP;
@@ -178,7 +178,8 @@ public final class PvpDossierScreen extends Screen {
         }
         int barY = y + 21;
         g.fill(x, barY, x + total, barY + 3, TRACK);
-        g.fill(x, barY, x + (int) (total * Math.clamp(view.tierProgress(), 0.0, 1.0)), barY + 3, GREEN);
+        g.fill(x, barY, x + DossierGeometry.progressWidth(currentIndex, view.tierProgress(), TIERS.length,
+                total, gap), barY + 3, GREEN);
     }
 
     /** On a narrow ladder only LT6 and HT1 are labelled, unless the current tier's label would run into them. */

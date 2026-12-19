@@ -8,7 +8,9 @@ import dev.pvpanalysis.core.combat.ParticipantState;
 import dev.pvpanalysis.core.config.ConfigManager;
 import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.cost.CombatCostTracker;
+import dev.pvpanalysis.core.export.DatasetExporter;
 import dev.pvpanalysis.core.export.DossierBuilder;
+import dev.pvpanalysis.core.export.Environment;
 import dev.pvpanalysis.core.export.WebhookExporter;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.ItemInfo;
@@ -208,5 +210,11 @@ public final class PvpAnalysis {
         }).whenComplete((f, e) -> {
             if (e != null) Constants.LOG.error("Dossier export failed", e);
         });
+    }
+
+    /** Saves an anonymous copy of the history; the result is null when there are no fights. */
+    public CompletableFuture<DatasetExporter.Result> exportDataset(Environment env) {
+        long now = clock.getAsLong();
+        return storage.exportDataset(DatasetExporter.metadata(env, config.get(), now), now);
     }
 }

@@ -79,16 +79,20 @@ public final class PlayerReviewAnalyzer {
         r.label = m.metric.label.english();
         r.unit = m.metric.unit;
         boolean ticks = m.metric.unit.equals("ticks");
+        double target = m.metric.valueForScore(targetScore);
+        r.valueText = format(m.value, r.unit);
+        r.targetText = format(target, r.unit);
+        r.gapText = format(Math.abs(m.value - target), r.unit);
         r.value = ticks ? round(m.value) : round3(m.value);
-        r.target = ticks ? round(m.metric.valueForScore(targetScore)) : round3(m.metric.valueForScore(targetScore));
+        r.target = ticks ? round(target) : round3(target);
         r.gap = ticks ? round(Math.abs(r.value - r.target)) : round3(Math.abs(r.value - r.target));
         return r;
     }
 
     /** One concrete tip per weakness, quoting the current value and the target. */
     static Msg advice(PlayerReview.MetricResult w, List<FightSample> window, boolean highTier) {
-        Msg now = format(w.value, w.unit);
-        Msg need = format(w.target, w.unit);
+        Msg now = w.valueText;
+        Msg need = w.targetText;
         return switch (w.metric) {
             case "damage_ratio" -> Texts.ADVICE_DAMAGE_RATIO.of(now, need);
             case "attack_charge" -> Texts.ADVICE_ATTACK_CHARGE.of(now, need);
@@ -164,11 +168,11 @@ public final class PlayerReviewAnalyzer {
 
     /** "Damage ratio 80%": a translated metric label and its value. */
     public static Msg labelled(PlayerReview.MetricResult m) {
-        return Texts.LABELLED.of(Texts.metric(m.metric, m.label).of(), format(m.value, m.unit));
+        return Texts.LABELLED.of(Texts.metric(m.metric, m.label).of(), m.valueText);
     }
 
-    /** Ratios as a percentage, ticks as "N ticks". */
-    public static Msg format(double value, String unit) {
+    /** Ratios as a percentage, ticks as "N ticks". Pass the exact value, never a rounded one. */
+    static Msg format(double value, String unit) {
         return unit.equals("ticks") ? Texts.TICKS.of(String.format(Locale.ROOT, "%.1f", value))
                 : Msg.literal(Math.round(value * 100) + "%");
     }

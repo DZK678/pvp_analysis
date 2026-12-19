@@ -52,6 +52,7 @@ All server text is sent as translation keys with an English fallback. Vanilla cl
 | `/pvp spar accept\|decline [player]` | Everyone | Answers a request; the name is only needed when there are several |
 | `/pvp spar off` | Everyone | Ends the spar for both players |
 | `/pvp dossier <player> [7d\|30d]` | OP | Saves a JSON dossier and sends it to the webhook, if enabled |
+| `/pvp export-dataset` | OP | Saves an anonymous copy of the fight history. See [Sharing a dataset](#sharing-a-dataset) |
 | `/pvp config [key] [value]` | OP | Shows or changes settings without a restart |
 | `/pvp reset <player>` | OP | Starts one player over, online or offline, by name or UUID. See [Resetting statistics](#resetting-statistics) |
 | `/pvp reset all` | OP | Starts everyone over after a confirmation; the old data goes to a backup folder |
@@ -301,6 +302,17 @@ A `MANUAL` or `TIMEOUT` disconnect below the `combatLogMinDamage` threshold isn'
 
 To restore a backup, stop the server and move both back into `pvp_analysis/`, replacing what is there.
 
+## Sharing a dataset
+
+Real fights are the best way to calibrate the formulas. If you'd like to help, run `/pvp export-dataset` and share the file it creates in `pvp_analysis/exports/`. This is voluntary: the mod never sends the file anywhere, and you can read it before you share it.
+
+- Names are removed. UUIDs become `p_001`, `p_002` and so on: the same player keeps the same pseudonym within one file, but gets a new random one in the next export.
+- Fight ids are replaced with numbers, and times count from the first fight instead of showing the real date.
+- The first line holds the mod, loader and Minecraft versions, the export date and the current balance settings. Permissions and the webhook URL and token are left out.
+- All fights in `fights_history.jsonl` are included, also invalid ones and those from before a `/pvp reset <player>`.
+
+Fight statistics stay exact, so someone who already has your history or webhook data could match fights by their numbers.
+
 ## JSON and webhook integration
 
 Data is stored in `pvp_analysis/` in the server root (the game folder in singleplayer and LAN worlds):
@@ -310,6 +322,7 @@ Data is stored in `pvp_analysis/` in the server root (the game folder in singlep
 | `players/<uuid>.json` | Player profiles |
 | `fights_history.jsonl` | One finished fight per line, including invalid ones (`"valid": false`) |
 | `dossiers/<uuid>_<N>d.json` | Exported dossiers |
+| `exports/dataset-<time>.jsonl` | Anonymous datasets: a metadata line, then one fight per line |
 | `backups/reset-<time>/` | Profiles and history from before a `/pvp reset all` |
 
 A shortened fight record:

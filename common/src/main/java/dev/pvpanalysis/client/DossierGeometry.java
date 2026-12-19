@@ -15,6 +15,17 @@ final class DossierGeometry {
         return segmentStart(i + 1, count, total, gap) - gap;
     }
 
+    /**
+     * Width of the progress bar under the ladder: everything up to the current tier plus the reached part of its
+     * segment, so the bar never shrinks on a promotion. Nothing for an unknown tier (-1).
+     */
+    static int progressWidth(int current, double tierProgress, int count, int total, int gap) {
+        if (current < 0) return 0;
+        int from = segmentStart(current, count, total, gap);
+        int to = segmentEnd(current, count, total, gap);
+        return from + (int) ((to - from) * Math.clamp(tierProgress, 0.0, 1.0));
+    }
+
     /** True when two centered labels would touch or leave less than 2 pixels between them. */
     static boolean labelsOverlap(int centerA, int widthA, int centerB, int widthB) {
         return Math.abs(centerA - centerB) < (widthA + widthB) / 2 + 2;

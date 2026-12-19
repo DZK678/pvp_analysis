@@ -132,6 +132,8 @@
   "pvp_analysis.config.header": "Config",
   "pvp_analysis.config.unknown": "Unknown setting: %s",
   "pvp_analysis.config.error": "Error: %s",
+  "pvp_analysis.dataset.done": "Anonymous dataset saved. Fights: %s. File: %s",
+  "pvp_analysis.dataset.empty": "There are no fights to export yet",
   "pvp_analysis.reset.notice": "An admin has reset your PvP statistics",
   "pvp_analysis.reset.done": "Statistics of %s have been reset",
   "pvp_analysis.reset.unknown": "No statistics found for %s",

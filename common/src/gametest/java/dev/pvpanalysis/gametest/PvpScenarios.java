@@ -1,5 +1,7 @@
 package dev.pvpanalysis.gametest;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.CombatSessionManager;
@@ -55,6 +57,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -774,6 +778,12 @@ public final class PvpScenarios {
 
     private static List<String> run(GameTestHelper h, String command, int permission) {
         List<String> output = new ArrayList<>();
+        run(h, command, permission, output);
+        return output;
+    }
+
+    /** @param output also receives replies that come later */
+    private static void run(GameTestHelper h, String command, int permission, List<String> output) {
         CommandSource sink = new CommandSource() {
             @Override
             public void sendSystemMessage(Component message) {
@@ -798,7 +808,6 @@ public final class PvpScenarios {
         CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack()
                 .withSource(sink).withPermission(permission);
         h.getLevel().getServer().getCommands().performPrefixedCommand(source, command);
-        return output;
     }
 
     /** A vanilla client (no mod channel) gets the read-only chest menu; nothing can be taken out of it. */
@@ -1008,6 +1017,49 @@ public final class PvpScenarios {
             quit(a);
             h.succeed();
         });
+    }
+
+    /** {@code /pvp export-dataset} after a real fight; the file is written in the background. */
+    public static void exportDataset(GameTestHelper h, String loader) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+        List<String> reply = new ArrayList<>();
+
+        h.runAtTickTime(READY, () -> {
+            select(b, 3); // not AFK
+            exchange(a, b);
+        });
+        h.runAtTickTime(READY + 70, () -> {
+            b.invulnerableTime = 0;
+            b.setHealth(1);
+            a.attack(b);
+        });
+        h.runAtTickTime(READY + 75, () -> {
+            h.assertTrue(lastFight(a).valid, "a fight to export");
+            h.assertFalse(runAs(h, a, "pvp export-dataset", 0).contains("Anonymous dataset"), "op-only");
+            run(h, "pvp export-dataset", 4, reply);
+        });
+        h.runAtTickTime(READY + 76, () -> h.succeedWhen(() -> {
+            equal(h, "replies", 1, reply.size());
+            Matcher m = Pattern.compile("Anonymous dataset saved\\. Fights: (\\d+)\\. File: (.+)").matcher(reply.get(0));
+            h.assertTrue(m.matches(), reply.get(0));
+            List<String> lines;
+            try {
+                lines = Files.readAllLines(Path.of(m.group(2)));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            equal(h, "metadata and fights", Integer.parseInt(m.group(1)) + 1, lines.size());
+            JsonObject metadata = JsonParser.parseString(lines.get(0)).getAsJsonObject();
+            equal(h, "loader", loader, metadata.get("loader").getAsString());
+            equal(h, "minecraft", "1.21.1", metadata.get("minecraft_version").getAsString());
+            h.assertTrue(metadata.get("mod_version").getAsString().matches("\\d.*"), "mod version: " + metadata);
+            String text = String.join("\n", lines);
+            h.assertTrue(text.contains("\"uuid\":\"p_"), "pseudonyms");
+            h.assertFalse(text.contains("fighter_"), "a name is left");
+            h.assertFalse(Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-").matcher(text).find(), "a uuid is left");
+        }));
     }
 
     private static List<Component> messages(ServerPlayer p) {
