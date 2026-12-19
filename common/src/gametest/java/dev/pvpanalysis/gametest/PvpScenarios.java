@@ -442,7 +442,7 @@ public final class PvpScenarios {
         h.runAtTickTime(READY + 5, () -> b.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING)));
         h.runAtTickTime(READY + 6, () -> {
             select(a, 1);
-            a.startUsingItem(InteractionHand.MAIN_HAND); // at full health: wasted
+            a.startUsingItem(InteractionHand.MAIN_HAND); // at full health, but it gives absorption
             b.setHealth(2);
             MobEffects.HEAL.value().applyInstantenousEffect(null, a, b, 0, 1.0); // a splashes the enemy
             MobEffects.HEAL.value().applyInstantenousEffect(b, b, b, 0, 1.0);    // b drinks at low health
@@ -472,12 +472,68 @@ public final class PvpScenarios {
             h.assertTrue(pb.avgRetotemTicks != null && pb.avgRetotemTicks >= 3 && pb.avgRetotemTicks <= 7,
                     "re-totem should take about 5 ticks: " + pb.avgRetotemTicks);
             equal(h, "a heals", 1, pa.healsUsed);
-            equal(h, "a wasted heals", 1, pa.wastedHeals);
+            equal(h, "a wasted heals", 0, pa.wastedHeals);
             equal(h, "a healed the enemy", 1, pa.enemyHeals);
             equal(h, "b heals", 1, pb.healsUsed);
             equal(h, "b wasted heals", 0, pb.wastedHeals);
             equal(h, "cart burst", 1, pa.techniques.get("cart_burst"));
             h.assertTrue(pa.cartDamage > 0, "cart damage should be credited to the player who placed it");
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    /** The first apple at full health gives absorption; the second finds health, absorption and saturation full. */
+    public static void secondAppleIsWasted(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.GOLDEN_APPLE, 2));
+        h.runAtTickTime(READY, () -> {
+            face(a, b);
+            a.attack(b);
+            a.getFoodData().setSaturation(20);
+            a.startUsingItem(InteractionHand.MAIN_HAND);
+        });
+        h.runAtTickTime(READY + 36, () -> {
+            equal(h, "apples left", 1, a.getMainHandItem().getCount());
+            equal(h, "absorption", 4F, a.getAbsorptionAmount());
+            a.startUsingItem(InteractionHand.MAIN_HAND);
+        });
+        h.runAtTickTime(READY + 72, b::kill);
+        h.runAtTickTime(READY + 75, () -> {
+            FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
+            equal(h, "heals", 2, pa.healsUsed);
+            equal(h, "wasted heals", 1, pa.wastedHeals);
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    /** Pushed the way the Lunge enchantment of backports does it. */
+    public static void spearLunge(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.STICK));
+        a.getInventory().setItem(1, new ItemStack(Items.NETHERITE_SWORD));
+        h.runAtTickTime(READY, () -> {
+            String spears = CombatHooks.core().config.display("spearItemPatterns");
+            Vec3 lunge = new Vec3(-0.458, 0, 0);
+            face(a, b);
+            set(h, "spearItemPatterns", spears + ",minecraft:stick");
+            a.addDeltaMovement(lunge); // before the fight
+            a.attack(b);
+            a.addDeltaMovement(lunge);
+            a.addDeltaMovement(new Vec3(0.2, 0, 0)); // sprint jump
+            set(h, "spearItemPatterns", spears);
+            select(a, 1);
+            a.addDeltaMovement(lunge); // a sword; not the stick, which another test may have made a spear
+            a.setDeltaMovement(Vec3.ZERO);
+        });
+        h.runAtTickTime(READY + 5, b::kill);
+        h.runAtTickTime(READY + 8, () -> {
+            equal(h, "lunges", 1, lastFight(b).participant(a.getUUID()).techniques.get("spear_lunge"));
             quit(a);
             quit(b);
             h.succeed();

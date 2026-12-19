@@ -89,7 +89,7 @@ public final class ParticipantState {
     public long retotemTicks;
     /** Golden apples eaten and instant health taken. */
     public int heals;
-    /** Heals used while health was above healWasteHealthFraction. */
+    /** Heals that gave nothing: see {@link dev.pvpanalysis.core.model.Meal#isWasted}; instant health near full health. */
     public int wastedHeals;
     /** Opponents healed by this player's potions. */
     public int enemyHeals;

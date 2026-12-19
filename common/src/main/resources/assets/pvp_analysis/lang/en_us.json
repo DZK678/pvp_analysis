@@ -121,7 +121,7 @@
   "pvp_analysis.advice.mechanics_techniques": "Add techniques: Stun Slam, Shield Punish, Breach Swap, a wind charge into a mace hit.",
   "pvp_analysis.advice.defense": "Defense %s, need %s. Raise your shield just before the hit lands, and jump as you take a hit to cut the knockback.",
   "pvp_analysis.advice.retotem": "Re-totem %s, need %s. Keep a totem in your hotbar and swap it to your offhand (F) right after a pop.",
-  "pvp_analysis.advice.heal_efficiency": "Useful heals %s, need %s. Don't eat gapples or drink healing near full health, and never splash healing onto your opponent.",
+  "pvp_analysis.advice.heal_efficiency": "Useful heals %s, need %s. A gapple before a trade is fine: absorption and saturation count. Don't eat another one while both are still full, save instant health for when you're hurt, and never splash healing onto your opponent.",
   "pvp_analysis.advice.consistency": "Consistency %s, need %s. Finish fights you're winning, and get out of losing ones early, not on your last heart.",
   "pvp_analysis.advice.generic": "%s %s, need %s.",
   "pvp_analysis.advice.all_at_top": "Every measured metric is at HT1 level. Keep it up.",
@@ -162,6 +162,7 @@
   "technique.pvp_analysis.cobweb_trap": "Cobweb Trap",
   "technique.pvp_analysis.spear_jab": "Spear Jab",
   "technique.pvp_analysis.spear_charge": "Spear Charge",
+  "technique.pvp_analysis.spear_lunge": "Spear Lunge",
   "technique.pvp_analysis.spear_mace_combo": "Spear-Mace Combo",
   "technique.pvp_analysis.cart_burst": "Cart Burst"
 }

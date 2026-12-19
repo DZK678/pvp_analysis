@@ -35,6 +35,16 @@ public final class NeoForgePvpTests {
         PvpScenarios.survivalIq(h);
     }
 
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void secondAppleIsWasted(GameTestHelper h) {
+        PvpScenarios.secondAppleIsWasted(h);
+    }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void spearLunge(GameTestHelper h) {
+        PvpScenarios.spearLunge(h);
+    }
+
     @GameTest(template = "arena", batch = "disconnects", timeoutTicks = PvpScenarios.TIMEOUT)
     public static void disconnects(GameTestHelper h) {
         PvpScenarios.disconnects(h);

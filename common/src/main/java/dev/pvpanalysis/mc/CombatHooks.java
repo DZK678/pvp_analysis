@@ -7,6 +7,7 @@ import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.model.ItemInfo;
+import dev.pvpanalysis.core.model.Meal;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.model.WeaponKind;
 import dev.pvpanalysis.core.technique.SpearMatcher;
@@ -17,6 +18,7 @@ import dev.pvpanalysis.mixin.PlayerListInvoker;
 import dev.pvpanalysis.mixin.ServerCommonPacketListenerImplAccessor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
@@ -28,6 +30,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -35,6 +39,7 @@ import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.vehicle.MinecartTNT;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -277,6 +282,14 @@ public final class CombatHooks {
         });
     }
 
+    /** Something other than a hit added to the player's velocity. */
+    public static void pushed(ServerPlayer player, Vec3 push) {
+        if (!TechniqueDetector.isLunge(push.horizontalDistance())) return;
+        guard(() -> {
+            if (!ignored(player) && isSpear(player.getMainHandItem())) core.sessions.onSpearLunge(player.getUUID());
+        });
+    }
+
     public static void pearlLanded(ServerPlayer player) {
         guard(() -> {
             if (!ignored(player)) core.sessions.onPearlLanded(player.getUUID());
@@ -324,7 +337,7 @@ public final class CombatHooks {
         });
     }
 
-    /** Food or potion finished, or an item thrown. */
+    /** Food or potion finished (its effects are not applied yet), or an item thrown. */
     public static void itemConsumed(ServerPlayer player, String itemId) {
         guard(() -> {
             if (ignored(player)) {
@@ -332,7 +345,7 @@ public final class CombatHooks {
                 return;
             }
             core.sessions.onItemUsed(player.getUUID(), itemId);
-            if (HEALING_FOODS.contains(itemId)) core.sessions.onHeal(player.getUUID(), healthFraction(player));
+            if (HEALING_FOODS.contains(itemId)) core.sessions.onMeal(player.getUUID(), meal(player));
         });
     }
 
@@ -473,6 +486,21 @@ public final class CombatHooks {
 
     private static double healthFraction(LivingEntity e) {
         return e.getMaxHealth() <= 0 ? 0 : e.getHealth() / e.getMaxHealth();
+    }
+
+    /** The food the player is finishing right now, read from its components. */
+    private static Meal meal(ServerPlayer p) {
+        FoodProperties food = p.getUseItem().get(DataComponents.FOOD);
+        double absorption = 0;
+        if (food != null) {
+            for (FoodProperties.PossibleEffect e : food.effects()) {
+                MobEffectInstance effect = e.effect();
+                if (effect.is(MobEffects.ABSORPTION)) absorption = 4 * (effect.getAmplifier() + 1);
+            }
+        }
+        return new Meal(healthFraction(p), p.getAbsorptionAmount(), p.getFoodData().getFoodLevel(),
+                p.getFoodData().getSaturationLevel(), absorption, food == null ? 0 : food.nutrition(),
+                food == null ? 0 : food.saturation());
     }
 
     private static PlayerSnapshot snapshot(UUID id) {

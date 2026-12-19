@@ -67,7 +67,10 @@ public final class PvpConfig {
      * count too. Covers the vanilla spear of 1.21.11+ and backport mods on 1.21.1 without depending on them.
      */
     public List<String> spearItemPatterns = new ArrayList<>(List.of("minecraft:*_spear", "*:spear", "*:*_spear"));
-    /** Healing (golden apple, instant health) above this share of max health counts as wasted. */
+    /**
+     * Instant health above this share of max health is wasted. So is a golden apple, but only when absorption and
+     * saturation were full too.
+     */
     public double healWasteHealthFraction = 0.85;
     public Webhook webhook = new Webhook();
 
