@@ -25,12 +25,13 @@ public enum Technique {
     SHIELD_PARRY(0.0),
     /** A jump right after taking melee damage, to cut the knockback. Scored as defense. */
     JUMP_RESET(0.0),
+    /** An opponent got stuck in a cobweb placed next to them. */
     COBWEB_TRAP(0.5),
     /** Spear hit from far melee range. */
     SPEAR_JAB(0.25),
     /** Hit with a raised spear, or any spear hit while closing in fast. */
     SPEAR_CHARGE(1.0),
-    /** Thrown forward by a spear during a fight, to close in or get away. Needs no hit, so it is worth little. */
+    /** Thrown forward by a spear into a spear hit. The hit itself is scored elsewhere, so it is worth little. */
     SPEAR_LUNGE(0.1),
     /** Spear hit, then a mace hit on the same target. */
     SPEAR_MACE_COMBO(1.5),

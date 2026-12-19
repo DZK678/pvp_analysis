@@ -38,10 +38,20 @@ class TechniqueTest {
     }
 
     @Test
-    void breachSwapRightAfterSwordHit() {
-        arena.hit(A, B, 5).run(1);
-        arena.sessions.onSlotSwap(A, SWORD, BREACH_MACE);
+    void breachSwapRightAfterMaceHit() {
+        arena.hit(A, B, 5, DamageKind.MELEE, BREACH_MACE, 0).run(1);
+        arena.sessions.onSlotSwap(A, BREACH_MACE, SWORD);
         assertEquals(Map.of("breach_swap", 1), finish());
+    }
+
+    @Test
+    void breachSwapNeedsAMaceHit() {
+        arena.hit(A, B, 5).run(1);
+        arena.sessions.onSlotSwap(A, SWORD, BREACH_MACE); // the sword did the damage
+        arena.run(20);
+        arena.sessions.onSlotSwap(A, BREACH_MACE, SWORD); // passing over the mace on the way to the sword
+        arena.run(1).hit(A, B, 5);
+        assertEquals(Map.of(), finish());
     }
 
     @Test
@@ -70,6 +80,52 @@ class TechniqueTest {
         arena.run(26);
         mace(5);
         assertEquals(Map.of(), finish());
+    }
+
+    private void fallingCrits(ItemInfo weapon) {
+        arena.hit(B, A, 1);
+        arena.sessions.onShieldHit(A, B, true, WeaponKind.AXE);
+        for (int i = 0; i < 2; i++) {
+            arena.run(11).hit(A, B, 8, DamageKind.MELEE, weapon, 3);
+            arena.sessions.onCrit(A, B);
+        }
+    }
+
+    @Test
+    void fallingSwordCritsAreNotAStunSlam() {
+        fallingCrits(SWORD);
+        assertEquals(Map.of("shield_punish", 1), finish());
+    }
+
+    @Test
+    void fallingAxeCritsAreNotAStunSlam() {
+        fallingCrits(AXE);
+        assertEquals(Map.of(), finish());
+    }
+
+    @Test
+    void noMaceTechniqueWithoutAMaceHit() {
+        for (ItemInfo weapon : new ItemInfo[]{SWORD, AXE, Arena.SPEAR}) {
+            Arena arena = new Arena().run(1);
+            arena.sessions.onItemUsed(A, "minecraft:wind_charge");
+            arena.sessions.onPearlLanded(A);
+            arena.sessions.onGliding(A);
+            arena.sessions.onShieldHit(A, B, true, WeaponKind.AXE);
+            arena.spear(A, B, 2, 1, 0).run(2);
+            arena.sessions.onSlotSwap(A, weapon, BREACH_MACE);
+            arena.sessions.onSlotSwap(A, BREACH_MACE, weapon);
+            for (int i = 0; i < 2; i++) {
+                arena.hit(A, B, 2, DamageKind.MELEE, weapon, 8);
+                arena.sessions.onCrit(A, B);
+                arena.run(3);
+            }
+            arena.sessions.onShieldHit(A, B, false, weapon.weaponKind(), -1, 8);
+            arena.run(502);
+            var found = new java.util.TreeSet<>(arena.last(A).techniques.keySet());
+            found.removeAll(java.util.Set.of("combo", "shield_punish"));
+            assertEquals(java.util.Set.of(), found, weapon.id());
+            assertEquals(Map.of(), arena.last(B).techniques, weapon.id());
+        }
     }
 
     @Test

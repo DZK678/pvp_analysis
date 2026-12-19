@@ -136,11 +136,14 @@ public final class PvpConfig {
         public int shieldParryMinTicks = 2;
         public int shieldParryMaxTicks = 11;
         public int jumpResetTicks = 4;
+        /** How close to an opponent a cobweb has to be placed to become a trap; it counts once it catches one. */
         public double cobwebTrapRadius = 2.5;
         public double spearJabMinDistance = 2.5;
         /** Closing speed (blocks per second) from which a jab is a charge too; sprinting is about 5.6. */
         public double spearChargeMinSpeed = 8.0;
         public int spearMaceComboTicks = 30;
+        /** A spear hit at most this long after a lunge makes the lunge count. */
+        public int spearLungeHitTicks = 20;
         /** A spare totem taken in hand this soon after a pop is a re-totem; later it is a choice and not timed. */
         public int retotemWindowTicks = 60;
         /** Dying this soon after a pop with the spare still in the inventory is a failed re-totem. */
@@ -253,7 +256,7 @@ public final class PvpConfig {
         Techniques t = techniques;
         int[] windows = {t.breachSwapTicks, t.stunSlamTicks, t.shieldPunishTicks, t.windChargeTicks, t.elytraMaceTicks,
                 t.windBurstChainTicks, t.pearlMaceTicks, t.shieldParryMinTicks, t.shieldParryMaxTicks, t.jumpResetTicks,
-                t.spearMaceComboTicks, t.retotemWindowTicks, t.retotemFailTicks};
+                t.spearMaceComboTicks, t.spearLungeHitTicks, t.retotemWindowTicks, t.retotemFailTicks};
         for (int window : windows) {
             if (window < 0) return "techniques.* must be >= 0";
         }

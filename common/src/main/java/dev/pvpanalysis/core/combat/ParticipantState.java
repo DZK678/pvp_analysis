@@ -85,6 +85,8 @@ public final class ParticipantState {
     long lastShotTick = -1;
     long lastRangedHitTick = -1;
     public final Map<Technique, Integer> techniques = new EnumMap<>(Technique.class);
+    /** When each opponent was last seen in a cobweb of this player. */
+    final Map<UUID, Long> webbedTick = new HashMap<>();
     /** Sum of the attack charge (0..1) over the melee hits whose swing was seen. */
     public double chargeSum;
     public int chargedHits;
@@ -185,6 +187,7 @@ public final class ParticipantState {
         rangedShots += o.rangedShots;
         rangedHits += o.rangedHits;
         o.techniques.forEach((k, v) -> techniques.merge(k, v, Integer::sum));
+        o.webbedTick.forEach((k, v) -> webbedTick.merge(k, v, Math::max));
         chargeSum += o.chargeSum;
         chargedHits += o.chargedHits;
         spearHits += o.spearHits;
