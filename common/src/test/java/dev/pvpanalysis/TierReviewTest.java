@@ -8,6 +8,7 @@ import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.rating.PvpTier;
+import dev.pvpanalysis.core.review.DossierView;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import org.junit.jupiter.api.Test;
@@ -200,5 +201,52 @@ class TierReviewTest {
         PlayerReview other = reviewWithoutCrits(0.2, 2);
         assertTrue(other.recommendations.stream().anyMatch(a -> a.contains("Land more crits")),
                 other.recommendations.toString());
+    }
+
+    /** Both panels of the menu, and the tips, quote one metric: rounding to 0.625 first would make 62.47% a 63%. */
+    @Test
+    void metricsAndReviewRoundPercentagesTheSameWay() {
+        FightSample s = sample(0.9);
+        s.defense = 0.62467;
+        PlayerProfile p = profile(List.of(s));
+        PlayerReview r = PlayerReviewAnalyzer.analyze(p, c);
+        DossierView v = DossierView.of(p, r, c);
+        assertEquals("62%", shown(v, "defense"));
+        assertEquals("62%", v.weaknesses().get(0).value().english());
+        assertTrue(r.recommendations.stream().anyMatch(t -> t.startsWith("Defense 62%")), r.recommendations.toString());
+        assertEquals(0.625, r.weaknesses.get(0).value, 1e-9, "the JSON keeps three decimals");
+
+        for (int i = 0; i <= 1000; i++) {
+            double x = i / 1000.0 + 0.00047;
+            FightSample f = sample(x);
+            f.defense = f.healEfficiency = f.avgAttackCharge = x;
+            f.chargedHits = 1;
+            f.avgRetotemTicks = 4 + 36 * x;
+            f.retotems = 1;
+            PlayerProfile q = profile(List.of(f));
+            DossierView w = DossierView.of(q, PlayerReviewAnalyzer.analyze(q, c), c);
+            java.util.stream.Stream.concat(w.strengths().stream(), w.weaknesses().stream()).forEach(insight ->
+                    assertEquals(shown(w, insight.key()), insight.value().english(), insight.key() + " at " + x));
+        }
+    }
+
+    private static String shown(DossierView v, String metric) {
+        return v.metrics().stream().filter(m -> m.key().equals(metric)).findFirst().orElseThrow().value().english();
+    }
+
+    /** 62.96% against a target of 63%: a weakness on the right may not be green on the left. */
+    @Test
+    void colourAgreesWithTheReviewRightBelowTheTarget() {
+        List<FightSample> fights = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            FightSample s = sample(0.6);
+            s.defense = 0.6296;
+            fights.add(s);
+        }
+        PlayerProfile p = profile(fights);
+        DossierView v = DossierView.of(p, PlayerReviewAnalyzer.analyze(p, c), c);
+        assertEquals(0.63, v.targetScore(), 1e-9);
+        assertTrue(v.metrics().stream().filter(m -> m.key().equals("defense")).findFirst().orElseThrow().score()
+                < v.targetScore());
     }
 }

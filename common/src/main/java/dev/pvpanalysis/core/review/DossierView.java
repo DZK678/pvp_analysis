@@ -99,8 +99,7 @@ public record DossierView(
 
     private static Insight insight(PlayerReview.MetricResult m) {
         return new Insight(m.metric, Texts.metric(m.metric, m.label).of(),
-                PlayerReviewAnalyzer.format(m.value, m.unit), PlayerReviewAnalyzer.format(m.target, m.unit),
-                PlayerReviewAnalyzer.format(m.gap, m.unit));
+                m.valueText, m.targetText, m.gapText);
     }
 
     private static List<Metric> metrics(PlayerProfile p, double targetScore, PvpConfig c) {
@@ -140,8 +139,8 @@ public record DossierView(
     private static Metric review(ReviewMetric m, List<FightSample> window, PvpConfig c) {
         Double value = m.value(window, c);
         if (value == null) return new Metric(m.key, m.label.of(), null, null, List.of());
-        return new Metric(m.key, m.label.of(), PlayerReviewAnalyzer.format(value, m.unit), round3(m.score(value)),
-                List.of());
+        return new Metric(m.key, m.label.of(), PlayerReviewAnalyzer.format(value, m.unit),
+                m.score(value), List.of()); // not rounded: the colour must agree with the review at the target
     }
 
     private static Metric techniques(String key, Text label, List<String> names, Map<String, Integer> totals) {

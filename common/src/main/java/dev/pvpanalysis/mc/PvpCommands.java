@@ -253,8 +253,7 @@ public final class PvpCommands {
             s.sendSuccess(() -> Component.literal("✗ ").withStyle(ChatFormatting.RED)
                     .append(Chat.of(Texts.metric(m.metric, m.label).of()).withStyle(ChatFormatting.RED))
                     .append(Component.literal(": ").withStyle(ChatFormatting.RED))
-                    .append(Chat.of(Texts.WEAKNESS.of(PlayerReviewAnalyzer.format(m.value, m.unit),
-                            PlayerReviewAnalyzer.format(m.target, m.unit), r.targetTier.name()))
+                    .append(Chat.of(Texts.WEAKNESS.of(m.valueText, m.targetText, r.targetTier.name()))
                             .withStyle(ChatFormatting.WHITE)), false);
         }
         for (Msg tip : r.advice) {

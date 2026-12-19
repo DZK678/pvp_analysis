@@ -28,6 +28,35 @@ class DossierGeometryTest {
     }
 
     @Test
+    void progressBarEndsInsideTheCurrentTier() {
+        for (int total = 100; total <= 460; total++) {
+            for (int i = 0; i < 12; i++) {
+                int from = DossierGeometry.segmentStart(i, 12, total, 2);
+                int to = DossierGeometry.segmentEnd(i, 12, total, 2);
+                assertEquals(from, DossierGeometry.progressWidth(i, 0, 12, total, 2));
+                assertEquals(to, DossierGeometry.progressWidth(i, 1, 12, total, 2));
+                int half = DossierGeometry.progressWidth(i, 0.5, 12, total, 2);
+                assertTrue(half > from && half < to, "half of tier " + i + " at " + total);
+            }
+        }
+        assertEquals(444, DossierGeometry.progressWidth(11, 1, 12, 444, 2), "HT1 fills the bar");
+        assertEquals(0, DossierGeometry.progressWidth(-1, 0.5, 12, 444, 2), "unknown tier");
+    }
+
+    @Test
+    void promotionNeverShrinksTheProgressBar() {
+        // LT2 88% -> HT2 7%
+        assertTrue(DossierGeometry.progressWidth(9, 0.07, 12, 444, 2)
+                > DossierGeometry.progressWidth(8, 0.88, 12, 444, 2));
+        int previous = 0;
+        for (int step = 0; step < 1200; step++) {
+            int width = DossierGeometry.progressWidth(step / 100, step % 100 / 100.0, 12, 444, 2);
+            assertTrue(width >= previous, "step " + step);
+            previous = width;
+        }
+    }
+
+    @Test
     void labelsOverlapWhenTheirTextWouldTouch() {
         assertTrue(DossierGeometry.labelsOverlap(10, 18, 25, 18));
         assertFalse(DossierGeometry.labelsOverlap(10, 18, 40, 18));
