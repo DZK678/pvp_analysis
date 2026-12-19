@@ -210,8 +210,8 @@ Techniques appear under `techniques` in the fight record, counted per fight. The
 
 | Key | Detected when | Config |
 |---|---|---|
-| `breach_swap` | A hit switching between a Breach mace and another weapon within a few ticks | `breachSwapTicks` (3) |
-| `stun_slam` | An axe disables a shield, then a mace smash or a second crit follows | `stunSlamTicks` (30) |
+| `breach_swap` | A hit with a Breach mace, switched to or from another weapon within a few ticks | `breachSwapTicks` (3) |
+| `stun_slam` | An axe disables a shield, then a mace smash hits the same opponent. Crits with a sword or an axe never count | `stunSlamTicks` (30) |
 | `shield_punish` | A sword crit right after disabling a shield | `shieldPunishTicks` (20) |
 | `wind_charge_mace` | A mace smash soon after throwing a wind charge | `windChargeTicks` (60) |
 | `elytra_mace` | A mace smash while gliding or right after the elytra closed | `elytraMaceTicks` (10) |
@@ -220,10 +220,10 @@ Techniques appear under `techniques` in the fight record, counted per fight. The
 | `mace_block` | A falling mace smash stopped with a shield (credited to the defender) | `minSlamFallDistance` (1.5) |
 | `shield_parry` | A block made soon after raising the shield, not by holding it up | `shieldParryMinTicks` / `shieldParryMaxTicks` (2 / 11) |
 | `jump_reset` | A jump right after taking melee damage, to cut the knockback | `jumpResetTicks` (4) |
-| `cobweb_trap` | A cobweb placed near an opponent you are fighting | `cobwebTrapRadius` (2.5) |
+| `cobweb_trap` | An opponent gets stuck in a cobweb you placed near them during the fight. One web counts once, and webs added while they are still stuck are the same trap | `cobwebTrapRadius` (2.5) |
 | `spear_jab` | A spear jab that lands from far melee range | `spearJabMinDistance` (2.5) |
 | `spear_charge` | A hit with a raised spear (right click held), at any speed, or a jab while the two players close in fast (blocks per second) | `spearChargeMinSpeed` (8.0) |
-| `spear_lunge` | Thrown forward by a spear during a fight (the Lunge enchantment), to close in or get away, with or without a hit | |
+| `spear_lunge` | Thrown forward by a spear (the Lunge enchantment) into a spear hit: the same jab, or the next hit soon after | `spearLungeHitTicks` (20) |
 | `spear_mace_combo` | A spear hit, then a mace hit on the same target | `spearMaceComboTicks` (30) |
 | `crystal_burst`, `anchor_burst`, `cart_burst` | Damage from an end crystal, respawn anchor or TNT minecart | |
 | `combo` | Three hits in a row without being hit back | |
@@ -296,8 +296,8 @@ What counts (checked against Barched 0.0.12, which adds `minecraft:netherite_spe
 
 - **Jab** (left click): always counts as a spear hit. It is a `spear_jab` from `spearJabMinDistance` blocks, and a `spear_charge` too from `spearChargeMinSpeed`.
 - **Charge** (right click held), from either hand: always a `spear_charge`. The backport itself decides how fast you must be moving to deal damage.
-- **Lunge**: a `spear_lunge` each time the enchantment pushes you during a fight, even if the jab hits nobody. A lunge before the first damage of a fight is not counted.
-- **Not counted:** a jab that hits nobody and doesn't lunge; hits stopped by a shield; hits on mobs; hits by or on players in Creative.
+- **Lunge**: a `spear_lunge` when the enchantment pushes you and that jab, or another spear hit within `spearLungeHitTicks`, hurts an opponent. At most one per hit. The enchantment pushes on every jab, so a lunge without a hit is not counted.
+- **Not counted:** a jab that hits nobody; hits stopped by a shield; hits on mobs; hits by or on players in Creative.
 
 The spear row in the menu counts techniques, not hits, so a spear hit that was no technique leaves it at "no data". `spear_hits` in the fight record counts every hit.
 

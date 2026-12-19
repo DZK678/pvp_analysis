@@ -33,7 +33,6 @@ public final class TechniqueDetector {
 
         long breakTick = NEVER;
         UUID breakVictim;
-        int critsSinceBreak;
         boolean slamCounted;
         boolean punishCounted;
         boolean breakPunished;
@@ -48,6 +47,11 @@ public final class TechniqueDetector {
 
         long spearTick = NEVER;
         UUID spearVictim;
+        long spearHitTick = NEVER;
+        /** The last spear hit has been credited with a lunge. */
+        boolean spearHitLunged;
+        /** The last push by a spear that has not led to a hit yet. */
+        long lungeTick = NEVER;
 
         long meleeHurtTick = NEVER;
         boolean jumpResetCounted;
@@ -78,9 +82,9 @@ public final class TechniqueDetector {
         s.swapFrom = from;
         s.swapTo = to;
         s.swapCounted = false;
-        // hit -> swap order
-        if (!s.hitCounted && within(tick, s.hitTick, config.get().techniques.breachSwapTicks)
-                && isBreachPair(from, to) && from.weaponKind() == s.hitWeapon) {
+        // hit -> swap order; only a hit with the mace itself counts
+        if (!s.hitCounted && s.hitWeapon == WeaponKind.MACE && within(tick, s.hitTick, config.get().techniques.breachSwapTicks)
+                && from.isBreachMace() && isOtherWeapon(to)) {
             s.hitCounted = true;
             s.swapCounted = true;
             return List.of(Technique.BREACH_SWAP);
@@ -126,6 +130,22 @@ public final class TechniqueDetector {
         return horizontalPush > MIN_LUNGE_PUSH;
     }
 
+    /**
+     * A spear pushed the player forward. The push comes with every jab of a Lunge spear, so it only counts together
+     * with a hit: the same jab (either may come first) or the next one within {@code spearLungeHitTicks}.
+     *
+     * @return true when the jab that caused it has already hit someone; a later hit is found by {@link #onHit}
+     */
+    public boolean onSpearLunge(UUID player, long tick) {
+        State s = state(player);
+        if (s.spearHitTick == tick && !s.spearHitLunged) {
+            s.spearHitLunged = true;
+            return true;
+        }
+        s.lungeTick = tick;
+        return false;
+    }
+
     /** @return true when the jump is a jump-reset of the melee hit just taken (counted once per hit) */
     public boolean onJump(UUID player, long tick) {
         State s = states.get(player);
@@ -152,7 +172,6 @@ public final class TechniqueDetector {
         State s = state(attacker);
         s.breakTick = tick;
         s.breakVictim = victim;
-        s.critsSinceBreak = 0;
         s.slamCounted = false;
         s.punishCounted = false;
         s.breakPunished = false;
@@ -186,8 +205,8 @@ public final class TechniqueDetector {
         v.jumpResetCounted = false;
 
         // swap -> hit order
-        if (!s.swapCounted && within(tick, s.swapTick, t.breachSwapTicks) && isBreachPair(s.swapFrom, s.swapTo)
-                && (s.hitWeapon == s.swapTo.weaponKind() || s.hitWeapon == s.swapFrom.weaponKind())) {
+        if (!s.swapCounted && s.hitWeapon == WeaponKind.MACE && within(tick, s.swapTick, t.breachSwapTicks)
+                && isOtherWeapon(s.swapFrom) && s.swapTo.isBreachMace()) {
             s.swapCounted = true;
             s.hitCounted = true;
             found.add(Technique.BREACH_SWAP);
@@ -199,6 +218,13 @@ public final class TechniqueDetector {
             if (hit.spearRaised() || hit.closingSpeed() >= t.spearChargeMinSpeed) found.add(Technique.SPEAR_CHARGE);
             s.spearTick = tick;
             s.spearVictim = victim;
+            if (s.spearHitTick != tick) s.spearHitLunged = false; // one jab may hit several players
+            s.spearHitTick = tick;
+            if (!s.spearHitLunged && within(tick, s.lungeTick, t.spearLungeHitTicks)) {
+                s.spearHitLunged = true;
+                s.lungeTick = NEVER;
+                found.add(Technique.SPEAR_LUNGE);
+            }
         } else if (s.hitWeapon == WeaponKind.MACE) {
             if (victim.equals(s.spearVictim) && within(tick, s.spearTick, t.spearMaceComboTicks)) {
                 s.spearTick = NEVER;
@@ -241,17 +267,12 @@ public final class TechniqueDetector {
         PvpConfig.Techniques t = config.get().techniques;
         State s = state(attacker);
         if (s.hitTick != tick || !victim.equals(s.hitVictim) || !victim.equals(s.breakVictim)) return List.of();
-        List<Technique> found = new ArrayList<>(2);
-        s.critsSinceBreak++;
+        // A crit is never a Stun Slam: that takes a mace smash, which onHit has already seen
         if (!s.punishCounted && s.hitWeapon == WeaponKind.SWORD && within(tick, s.breakTick, t.shieldPunishTicks)) {
             s.punishCounted = true;
-            found.add(Technique.SHIELD_PUNISH);
+            return List.of(Technique.SHIELD_PUNISH);
         }
-        if (s.critsSinceBreak >= 2 && slamOpen(s, victim, tick, t)) {
-            s.slamCounted = true;
-            found.add(Technique.STUN_SLAM);
-        }
-        return found;
+        return List.of();
     }
 
     /** The attacker broke this victim's shield with an axe a moment ago. */
@@ -276,10 +297,6 @@ public final class TechniqueDetector {
 
     private static boolean within(long now, long then, int window) {
         return now >= then && now - then <= window;
-    }
-
-    private static boolean isBreachPair(ItemInfo a, ItemInfo b) {
-        return a.isBreachMace() && isOtherWeapon(b) || b.isBreachMace() && isOtherWeapon(a);
     }
 
     private static boolean isOtherWeapon(ItemInfo i) {

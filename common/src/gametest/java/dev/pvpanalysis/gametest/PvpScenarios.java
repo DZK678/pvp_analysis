@@ -316,7 +316,7 @@ public final class PvpScenarios {
         a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
         a.getInventory().setItem(1, new ItemStack(Items.STICK));
         a.getInventory().setItem(2, new ItemStack(Items.MACE));
-        a.getInventory().setItem(3, new ItemStack(Items.COBWEB));
+        a.getInventory().setItem(3, new ItemStack(Items.COBWEB, 2));
         a.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.ELYTRA));
         b.getInventory().setItem(0, new ItemStack(Items.SHIELD));
         b.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 1000, 3));
@@ -350,10 +350,8 @@ public final class PvpScenarios {
         });
         h.runAtTickTime(READY + 50, () -> {
             select(a, 3);
-            BlockPos web = h.absolutePos(new BlockPos(5, 2, 5));
-            a.gameMode.useItemOn(a, a.level(), a.getMainHandItem(), InteractionHand.MAIN_HAND,
-                    new BlockHitResult(Vec3.atCenterOf(web.below()), Direction.UP, web.below(), false));
-            h.assertTrue(h.getLevel().getBlockState(web).is(Blocks.COBWEB), "cobweb should be placed");
+            placeWeb(h, a, new BlockPos(5, 2, 5)); // next to b: catches nobody
+            placeWeb(h, a, new BlockPos(5, 2, 4)); // b stands in it until the end of the fight
         });
         h.runAtTickTime(READY + 55, () -> {
             Vec3 far = h.absoluteVec(new Vec3(1.5, 2, 4.5));
@@ -653,6 +651,13 @@ public final class PvpScenarios {
         });
     }
 
+    private static void placeWeb(GameTestHelper h, ServerPlayer p, BlockPos relative) {
+        BlockPos web = h.absolutePos(relative);
+        p.gameMode.useItemOn(p, p.level(), p.getMainHandItem(), InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atCenterOf(web.below()), Direction.UP, web.below(), false));
+        h.assertTrue(h.getLevel().getBlockState(web).is(Blocks.COBWEB), "cobweb should be placed");
+    }
+
     /** Pushed the way the Lunge enchantment of backports does it. */
     public static void spearLunge(GameTestHelper h) {
         ServerPlayer a = join(h, 3.5, 4.5);
@@ -664,10 +669,10 @@ public final class PvpScenarios {
             Vec3 lunge = new Vec3(-0.458, 0, 0);
             face(a, b);
             set(h, "spearItemPatterns", spears + ",minecraft:stick");
-            a.addDeltaMovement(lunge); // before the fight
             a.attack(b);
-            a.addDeltaMovement(lunge);
             a.addDeltaMovement(new Vec3(0.2, 0, 0)); // sprint jump
+            a.addDeltaMovement(lunge); // the jab that hit: the only one that counts
+            a.addDeltaMovement(lunge); // hits nobody
             set(h, "spearItemPatterns", spears);
             select(a, 1);
             a.addDeltaMovement(lunge); // a sword; not the stick, which another test may have made a spear

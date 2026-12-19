@@ -1,5 +1,6 @@
 package dev.pvpanalysis;
 
+import dev.pvpanalysis.core.model.CobwebTrap;
 import dev.pvpanalysis.core.model.Meal;
 import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.FightRecord;
@@ -165,14 +166,62 @@ class ModernTechniqueTest {
         assertNull(arena.last(B).avgAttackCharge, "never swung");
     }
 
+    /** The victim stands in the web for this many ticks, as the per-tick polling reports it. */
+    private void stuck(CobwebTrap web, java.util.UUID victim, int ticks) {
+        for (int i = 0; i < ticks; i++) {
+            arena.sessions.onInCobweb(web, victim);
+            arena.run(1);
+        }
+    }
+
     @Test
     void cobwebTrapNeedsFightAndRadius() {
-        arena.sessions.onCobwebPlaced(A, 1.0); // no fight yet
+        assertNull(arena.sessions.onCobwebPlaced(A, 1.0), "no fight yet");
         arena.hit(A, B, 5);
-        arena.sessions.onCobwebPlaced(A, 2.0);
-        arena.sessions.onCobwebPlaced(A, 3.0);
+        assertNull(arena.sessions.onCobwebPlaced(A, 3.0), "too far away");
+        stuck(arena.sessions.onCobwebPlaced(A, 2.0), B, 1);
         assertEquals(1, finish(A).techniques.get("cobweb_trap"));
         assertTrue(arena.sessions.activeOpponents(A).isEmpty(), "fight is over");
+    }
+
+    @Test
+    void cobwebThatCatchesNoOpponentIsNotATrap() {
+        arena.hit(A, B, 5);
+        for (int i = 0; i < 53; i++) arena.sessions.onCobwebPlaced(A, 1.0);
+        CobwebTrap web = arena.sessions.onCobwebPlaced(A, 1.0);
+        stuck(web, A, 5); // the owner
+        stuck(web, C, 5); // a bystander
+        assertEquals(Map.of(), finish(A).techniques);
+    }
+
+    @Test
+    void longStayAndHitsInOneCobwebAreOneTrap() {
+        arena.hit(A, B, 1);
+        CobwebTrap web = arena.sessions.onCobwebPlaced(A, 0.5);
+        for (int i = 0; i < 20; i++) {
+            stuck(web, B, 10);
+            arena.hit(A, B, 1);
+        }
+        assertEquals(1, finish(A).techniques.get("cobweb_trap"));
+    }
+
+    @Test
+    void cobwebsAddedWhileTheVictimIsStuckAreTheSameTrap() {
+        arena.hit(A, B, 1);
+        for (int i = 0; i < 53; i++) stuck(arena.sessions.onCobwebPlaced(A, 0.5), B, 4);
+        assertEquals(1, finish(A).techniques.get("cobweb_trap"));
+    }
+
+    @Test
+    void eachCobwebCatchesOnce() {
+        arena.hit(A, B, 1);
+        CobwebTrap web = arena.sessions.onCobwebPlaced(A, 0.5);
+        stuck(web, B, 5);
+        arena.run(40);
+        stuck(web, B, 5); // walks back into the same web
+        arena.run(40);
+        stuck(arena.sessions.onCobwebPlaced(A, 0.5), B, 5); // got out and was caught again
+        assertEquals(2, finish(A).techniques.get("cobweb_trap"));
     }
 
     @Test
@@ -207,16 +256,33 @@ class ModernTechniqueTest {
     }
 
     @Test
-    void lungeCountsWithoutAHitButOnlyInAFight() {
-        arena.sessions.onSpearLunge(A); // travelling
-        arena.hit(A, B, 5).run(20);
-        arena.sessions.onSpearLunge(A); // away
-        arena.run(20);
-        arena.sessions.onSpearLunge(A); // and back with a jab
-        arena.spear(A, B, 4, 3.4, 2);
-        FightRecord.Participant a = finish(A);
-        assertEquals(Map.of("spear_lunge", 2, "spear_jab", 1), a.techniques);
-        assertEquals(1, a.spearHits);
+    void lungeThatHitsNobodyIsNotCounted() {
+        arena.hit(A, B, 5);
+        for (int i = 0; i < 23; i++) {
+            arena.sessions.onSpearLunge(A);
+            arena.run(21);
+        }
+        arena.spear(A, B, 4, 2, 0); // long after the last one
+        assertEquals(Map.of(), finish(A).techniques);
+    }
+
+    @Test
+    void lungeNeedsASpearHit() {
+        arena.sessions.onSpearLunge(A);
+        arena.run(5).hit(A, B, 5); // a sword
+        arena.run(30).spear(A, B, 4, 2, 0); // a spear, but no lunge around
+        assertEquals(Map.of(), finish(A).techniques);
+    }
+
+    @Test
+    void lungeCountsOncePerHitInEitherOrder() {
+        arena.sessions.onSpearLunge(A); // closes in ...
+        arena.run(10).spear(A, B, 4, 2, 0); // ... and hits: one
+        arena.sessions.onSpearLunge(A); // the push of that same jab
+        arena.run(30).spear(A, B, 4, 2, 0).spear(A, C, 4, 2, 0); // one jab through two players
+        arena.sessions.onSpearLunge(A); // pushed after the damage: two
+        arena.run(5).spear(A, B, 1, 2, 0); // nothing left to count
+        assertEquals(2, finish(A).techniques.get("spear_lunge"));
     }
 
     @Test

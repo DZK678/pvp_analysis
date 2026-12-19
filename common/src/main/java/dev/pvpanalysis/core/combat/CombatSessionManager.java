@@ -2,6 +2,7 @@ package dev.pvpanalysis.core.combat;
 
 import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.cost.CombatCostTracker;
+import dev.pvpanalysis.core.model.CobwebTrap;
 import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.DebuffThrow;
 import dev.pvpanalysis.core.model.DisconnectReason;
@@ -38,6 +39,8 @@ public final class CombatSessionManager {
     private static final long NEVER = Long.MIN_VALUE / 2;
     /** A shield block this long before the first damage still belongs to the fight. */
     private static final int OPENER_TICKS = 40;
+    /** Out of every cobweb for longer than this, the victim has escaped and can be caught again. */
+    private static final int WEB_ESCAPE_TICKS = 10;
 
     /** Something one player did against another before their fight existed; credited when it starts. */
     private record Opener(UUID player, UUID opponent, long tick, Consumer<ParticipantState> credit) {
@@ -310,11 +313,28 @@ public final class CombatSessionManager {
         return result;
     }
 
-    /** @param distance from the cobweb to the closest active opponent, blocks */
-    public void onCobwebPlaced(UUID player, double distance) {
+    /**
+     * Placing a cobweb is not a trap yet: it may protect the player or miss.
+     *
+     * @param distance from the cobweb to the closest active opponent, blocks
+     * @return the web to watch with {@link #onInCobweb}; null when it is no trap
+     */
+    public CobwebTrap onCobwebPlaced(UUID player, double distance) {
         onActivity(player);
-        if (!isInCombat(player) || distance > config.get().techniques.cobwebTrapRadius) return;
-        active(player).addTechniques(List.of(Technique.COBWEB_TRAP));
+        if (!isInCombat(player) || distance > config.get().techniques.cobwebTrapRadius) return null;
+        return new CobwebTrap(player);
+    }
+
+    /**
+     * A player is inside the web; called every tick while that lasts. Each web catches once, and webs added while the
+     * victim is still stuck belong to the same trap.
+     */
+    public void onInCobweb(CobwebTrap trap, UUID victim) {
+        if (!activeOpponents(trap.owner).contains(victim)) return;
+        ParticipantState p = active(trap.owner);
+        Long last = p.webbedTick.put(victim, now);
+        boolean stuck = last != null && now - last <= WEB_ESCAPE_TICKS;
+        if (trap.spring() && !stuck) p.addTechniques(List.of(Technique.COBWEB_TRAP));
     }
 
     /** What the player has in the hotbar and the offhand right now; called every tick of a fight. */
@@ -390,10 +410,12 @@ public final class CombatSessionManager {
         if (wasted) p.wastedHeals++;
     }
 
-    /** A spear threw its user forward (the Lunge enchantment), whether or not it hit anyone. */
+    /** A spear threw its user forward (the Lunge enchantment); see {@link TechniqueDetector#onSpearLunge}. */
     public void onSpearLunge(UUID player) {
         onActivity(player);
-        if (isInCombat(player)) active(player).addTechniques(List.of(Technique.SPEAR_LUNGE));
+        if (detector.onSpearLunge(player, now) && isInCombat(player)) {
+            active(player).addTechniques(List.of(Technique.SPEAR_LUNGE));
+        }
     }
 
     /** A healing potion thrown by one player healed another; counts only when the two fight each other. */

@@ -6,6 +6,7 @@ import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.OpGearRule;
 import dev.pvpanalysis.core.combat.VoidReason;
 import dev.pvpanalysis.core.model.ArmorPiece;
+import dev.pvpanalysis.core.model.CobwebTrap;
 import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.DebuffThrow;
 import dev.pvpanalysis.core.model.DisconnectReason;
@@ -23,6 +24,7 @@ import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.mixin.PlayerListInvoker;
 import dev.pvpanalysis.mixin.ServerCommonPacketListenerImplAccessor;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.Connection;
@@ -57,6 +59,7 @@ import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Collections;
@@ -109,6 +112,8 @@ public final class CombatHooks {
     /** Harmful potions in the air that were thrown during a fight. */
     private static final Set<Entity> debuffPotions = Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<Entity, DebuffCloud> debuffClouds = new WeakHashMap<>();
+    /** Cobwebs placed next to an opponent, until the fight ends or the block is gone. */
+    private static final Map<GlobalPos, CobwebTrap> cobwebs = new HashMap<>();
     /** Who placed each TNT minecart: a cart set off by a rail or a crash has no attacker of its own. */
     private static final Map<Entity, UUID> cartOwners = new WeakHashMap<>();
     /** The player inside {@code Player.attack} and the attack charge when the swing began. */
@@ -154,6 +159,7 @@ public final class CombatHooks {
         debuffPotions.clear();
         debuffClouds.clear();
         cartOwners.clear();
+        cobwebs.clear();
         swinging = null;
         harmed = null;
     }
@@ -171,6 +177,7 @@ public final class CombatHooks {
                 checkGear(p, ItemStack.EMPTY);
                 if (ignored(p)) core.sessions.cancel(p.getUUID(), VoidReason.GAME_MODE);
             }
+            trackCobwebs();
             core.tick(s.getTickCount());
             gone.keySet().removeIf(id -> !core.sessions.isAwaitingReturn(id));
         });
@@ -335,7 +342,10 @@ public final class CombatHooks {
 
     public static void blockPlaced(ServerPlayer player, BlockPos pos, Block block) {
         guard(() -> {
-            if (block != Blocks.COBWEB || ignored(player)) return;
+            if (block != Blocks.COBWEB) return;
+            GlobalPos web = GlobalPos.of(player.level().dimension(), pos.immutable());
+            cobwebs.remove(web); // a web stood here before and was broken
+            if (ignored(player)) return;
             Vec3 center = Vec3.atCenterOf(pos);
             double nearest = Double.POSITIVE_INFINITY;
             for (UUID id : core.sessions.activeOpponents(player.getUUID())) {
@@ -344,7 +354,8 @@ public final class CombatHooks {
                     nearest = Math.min(nearest, Math.sqrt(o.getBoundingBox().distanceToSqr(center)));
                 }
             }
-            core.sessions.onCobwebPlaced(player.getUUID(), nearest);
+            CobwebTrap trap = core.sessions.onCobwebPlaced(player.getUUID(), nearest);
+            if (trap != null) cobwebs.put(web, trap);
         });
     }
 
@@ -583,6 +594,24 @@ public final class CombatHooks {
         velocities.put(id, step.lengthSqr() > MAX_STEP * MAX_STEP ? Vec3.ZERO : step);
         if (p.isFallFlying()) core.sessions.onGliding(id);
         else if (p.onGround()) core.sessions.onGrounded(id);
+    }
+
+    /** Opponents standing in a watched cobweb, by the same test vanilla uses to slow them down. */
+    private static void trackCobwebs() {
+        cobwebs.entrySet().removeIf(e -> {
+            CobwebTrap trap = e.getValue();
+            Set<UUID> opponents = core.sessions.activeOpponents(trap.owner);
+            if (opponents.isEmpty()) return true;
+            AABB box = new AABB(e.getKey().pos());
+            for (UUID id : opponents) {
+                ServerPlayer o = server.getPlayerList().getPlayer(id);
+                if (o == null || o.level().dimension() != e.getKey().dimension()
+                        || !o.getBoundingBox().deflate(1e-7).intersects(box)) continue;
+                if (!o.level().getBlockState(e.getKey().pos()).is(Blocks.COBWEB)) return true;
+                core.sessions.onInCobweb(trap, id);
+            }
+            return false;
+        });
     }
 
     /** The shield and the axe within reach, and the spare totem after a pop. */
