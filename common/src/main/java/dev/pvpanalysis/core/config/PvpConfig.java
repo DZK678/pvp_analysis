@@ -20,7 +20,7 @@ public final class PvpConfig {
 
     // Combat session
     public int combatTimeoutSeconds = 25;
-    /** When true, logging out in combat also kills the player (loot drops). */
+    /** When true, logging out in combat also kills the player (loot drops), except in a spar. */
     public boolean killOnCombatLog = false;
     /** How long a player whose connection was lost may take to come back without a penalty. */
     public int combatLogGraceSeconds = 45;

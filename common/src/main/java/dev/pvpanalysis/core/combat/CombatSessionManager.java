@@ -488,7 +488,9 @@ public final class CombatSessionManager {
     private void punish(ParticipantState p) {
         p.combatLogged = true;
         p.disconnectStatus = DisconnectStatus.COMBAT_LOG;
-        defeat(p.uuid, null, true, config.get().killOnCombatLog ? killLogger.apply(p.uuid) : List.of());
+        // Leaving a spar costs nothing: both players agreed to a fight without consequences
+        boolean kill = config.get().killOnCombatLog && !tagged.get(p.uuid).isSpar();
+        defeat(p.uuid, null, true, kill ? killLogger.apply(p.uuid) : List.of());
         tagged.remove(p.uuid);
     }
 

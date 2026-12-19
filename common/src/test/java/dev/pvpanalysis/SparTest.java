@@ -48,12 +48,16 @@ class SparTest {
     private PvpAnalysis core;
     private final Map<UUID, List<String>> chat = new HashMap<>();
     private final Map<UUID, List<String>> invites = new HashMap<>();
+    private final List<UUID> killed = new ArrayList<>();
     private final Map<UUID, SparReport> reports = new HashMap<>();
 
     @BeforeEach
     void open() throws Exception {
         core = new PvpAnalysis(dir.resolve("config.json"), dir.resolve("data"), () -> millis,
-                id -> new PlayerSnapshot(NAMES.get(id), List.of()), id -> List.of(), new Notifier() {
+                id -> new PlayerSnapshot(NAMES.get(id), List.of()), id -> {
+            killed.add(id);
+            return List.of();
+        }, new Notifier() {
             @Override
             public void message(UUID to, Msg text) {
                 chat.computeIfAbsent(to, k -> new ArrayList<>()).add(text.english());
@@ -426,5 +430,44 @@ class SparTest {
         assertNotNull(reports.get(A));
         assertEquals(0, history().size());
         assertTrue(core.storage.profiles().isEmpty());
+    }
+
+    @Test
+    void leavingASparNeverKills() {
+        core.setConfig("killOnCombatLog", "true");
+        spar(A, B);
+        hit(A, B, 10);
+        hit(B, A, 10);
+        core.sessions.onQuit(B, DisconnectReason.MANUAL);
+        assertTrue(killed.isEmpty());
+        run(1);
+
+        hit(A, C, 10);
+        hit(C, A, 10);
+        core.sessions.onQuit(C, DisconnectReason.MANUAL);
+        assertEquals(List.of(C), killed, "a rated fight still does");
+    }
+
+    @Test
+    void notComingBackToASparNeverKills() {
+        core.setConfig("killOnCombatLog", "true");
+        spar(A, B);
+        hit(A, B, 10);
+        hit(B, A, 10);
+        core.sessions.onQuit(B, DisconnectReason.TIMEOUT);
+        run(46 * 20);
+        assertNotNull(reports.get(A), "the fight is over");
+        assertTrue(killed.isEmpty());
+    }
+
+    @Test
+    void leavingASparThatBecameRatedKills() {
+        core.setConfig("killOnCombatLog", "true");
+        spar(A, B);
+        hit(A, B, 10);
+        hit(B, A, 10);
+        hit(C, A, 1);
+        core.sessions.onQuit(B, DisconnectReason.MANUAL);
+        assertEquals(List.of(B), killed);
     }
 }

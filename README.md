@@ -73,7 +73,7 @@ List values are written comma-separated; `[]` empties a list.
 |---|---|---|
 | `silentTracking` | `true` | Send players no unprompted messages |
 | `combatTimeoutSeconds` | `25` | Combat tag duration |
-| `killOnCombatLog` | `false` | Also kill combat loggers, dropping their loot |
+| `killOnCombatLog` | `false` | Also kill combat loggers, dropping their loot; never in a spar |
 | `combatLogMinDamage` | `8.0` | Damage dealt + taken after which leaving counts as combat logging; trading hits always counts |
 | `combatLogGraceSeconds` | `45` | Time to reconnect after a lost connection |
 | `ignoreTimeoutCombatLog` | `false` | If `true`, lost connections are recorded but never penalised |
@@ -109,7 +109,7 @@ List values are written comma-separated; `[]` empties a list.
 - **Not during a fight.** A spar can't be requested, accepted or turned off while either player is in combat. What a fight is gets decided when it starts, so one that outlives the spar is still a spar.
 - **It ends** after `sparDurationMinutes`, with `/pvp spar off`, when either player leaves, or when the server stops.
 
-Damage, deaths and drops in a spar are real. `killOnCombatLog` also applies to a player who leaves in the middle of one.
+Damage, deaths and drops in a spar are real. Leaving in the middle of one costs nothing, though: `killOnCombatLog` only applies to rated fights.
 
 ## How fights are rated
 
