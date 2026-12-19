@@ -6,7 +6,6 @@ import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
-import dev.pvpanalysis.core.rating.StyleCalculator;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.core.text.Texts;
 
@@ -14,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * Deterministic review of a player against the benchmarks of their next tier (HT1 at the top). The benchmark of a
@@ -50,7 +50,7 @@ public final class PlayerReviewAnalyzer {
         List<FightSample> window = SkillCalculator.window(profile.samples, c);
         List<Measured> measured = new ArrayList<>();
         for (ReviewMetric m : ReviewMetric.values()) {
-            Double value = m.value(window);
+            Double value = m.value(window, c);
             if (value != null) measured.add(new Measured(m, value, m.score(value)));
         }
         // Stable sorts keep enum order on ties, so the review is deterministic
@@ -63,7 +63,7 @@ public final class PlayerReviewAnalyzer {
 
         if (r.fightsToRank != null) r.advice.add(Texts.ADVICE_RANK_UP.of(r.fightsToRank));
         if (window.isEmpty()) r.advice.add(Texts.ADVICE_NO_FIGHTS.of());
-        for (PlayerReview.MetricResult w : r.weaknesses) r.advice.add(advice(w, window));
+        for (PlayerReview.MetricResult w : r.weaknesses) r.advice.add(advice(w, window, r.targetTier.ordinal() >= PvpTier.LT2.ordinal()));
         if (!window.isEmpty() && r.weaknesses.isEmpty()) {
             r.advice.add(r.nextTier == null ? Texts.ADVICE_ALL_AT_TOP.of() : Texts.ADVICE_ALL_AT_TARGET.of(r.targetTier));
         }
@@ -84,13 +84,13 @@ public final class PlayerReviewAnalyzer {
     }
 
     /** One concrete tip per weakness, quoting the current value and the target. */
-    static Msg advice(PlayerReview.MetricResult w, List<FightSample> window) {
+    static Msg advice(PlayerReview.MetricResult w, List<FightSample> window, boolean highTier) {
         Msg now = format(w.value, w.unit);
         Msg need = format(w.target, w.unit);
         return switch (w.metric) {
             case "damage_ratio" -> Texts.ADVICE_DAMAGE_RATIO.of(now, need);
             case "attack_charge" -> Texts.ADVICE_ATTACK_CHARGE.of(now, need);
-            case "mechanics" -> Texts.ADVICE_MECHANICS.of(now, need, mechanicsTip(window));
+            case "mechanics" -> Texts.ADVICE_MECHANICS.of(now, need, mechanicsTip(window, highTier));
             case "defense" -> Texts.ADVICE_DEFENSE.of(now, need);
             case "retotem" -> Texts.ADVICE_RETOTEM.of(now, need);
             case "heal_efficiency" -> Texts.ADVICE_HEAL.of(now, need);
@@ -99,17 +99,33 @@ public final class PlayerReviewAnalyzer {
         };
     }
 
-    /** The weakest part of Mechanics: crits (unless combos make up for them), then combos, then techniques. */
-    private static Msg mechanicsTip(List<FightSample> window) {
-        Double crits = FightProcessor.weightedMean(window, f -> f.critRate, f -> 1);
-        Double combo = FightProcessor.weightedMean(window, f -> (double) f.maxCombo, f -> 1);
-        boolean comboFighter = combo != null && combo >= 3
-                && StyleCalculator.profile(window).tags().contains(StyleCalculator.COMBO_FIGHTER);
-        if (crits != null && crits < 0.4 && !comboFighter) return Texts.ADVICE_MECHANICS_CRITS.of(Math.round(crits * 100) + "%");
-        if (combo != null && combo < 3) {
-            return Texts.ADVICE_MECHANICS_COMBO.of(String.format(Locale.ROOT, "%.1f", combo));
+    /** From this score a style carries a player. */
+    private static final double STRONG_STYLE = 0.6;
+
+    /**
+     * Crits and combos are two styles and one is enough, so a player is never told to fix the weaker one while the
+     * other is strong. Only towards the top tiers is the second style offered as room to grow.
+     */
+    private static Msg mechanicsTip(List<FightSample> window, boolean highTier) {
+        double crits = mean(window, f -> f.critScore != null ? f.critScore : SkillCalculator.critScore(f.critRate));
+        double combos = mean(window, f -> f.comboScore != null ? f.comboScore : SkillCalculator.comboLength(f.maxCombo));
+        if (Math.max(crits, combos) >= STRONG_STYLE) {
+            if (highTier && Math.min(crits, combos) < STRONG_STYLE) {
+                return crits > combos ? Texts.ADVICE_MECHANICS_SECOND_COMBO.of() : Texts.ADVICE_MECHANICS_SECOND_CRITS.of();
+            }
+            return Texts.ADVICE_MECHANICS_TECHNIQUES.of();
         }
-        return Texts.ADVICE_MECHANICS_TECHNIQUES.of();
+        // No style yet: build on the one the player leans to, crits when there is no clear lean
+        if (combos > crits + 0.1) {
+            return Texts.ADVICE_MECHANICS_COMBO.of(
+                    String.format(Locale.ROOT, "%.1f", mean(window, f -> (double) f.maxCombo)));
+        }
+        return Texts.ADVICE_MECHANICS_CRITS.of(Math.round(mean(window, f -> f.critRate) * 100) + "%");
+    }
+
+    private static double mean(List<FightSample> window, Function<FightSample, Double> value) {
+        Double mean = FightProcessor.weightedMean(window, value, f -> 1);
+        return mean == null ? 0 : mean;
     }
 
     /** Ratios as a percentage, ticks as "N ticks". */

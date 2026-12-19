@@ -15,11 +15,12 @@ import java.util.function.Supplier;
 /** Prices gear, consumables, armour wear and lost loot using the config value table. */
 public final class CombatCostTracker {
     public static final String TOTEM = "minecraft:totem_of_undying";
+    public static final String XP_BOTTLE = "minecraft:experience_bottle";
     /** Items whose use in combat is counted as spent resources. */
     private static final Set<String> CONSUMABLES = Set.of(
             TOTEM, "minecraft:golden_apple", "minecraft:enchanted_golden_apple", "minecraft:ender_pearl",
             "minecraft:potion", "minecraft:splash_potion", "minecraft:lingering_potion", "minecraft:wind_charge",
-            "minecraft:experience_bottle");
+            XP_BOTTLE);
 
     private final Supplier<PvpConfig> config;
 

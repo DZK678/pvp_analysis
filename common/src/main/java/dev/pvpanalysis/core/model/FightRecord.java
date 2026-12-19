@@ -52,8 +52,15 @@ public final class FightRecord {
         public int meleeHits;
         public int crits;
         public double critRate;
+        /** The two fighting styles Mechanics compares, 0..1; null in older records. */
+        public Double critScore;
+        public Double comboScore;
+        /** Sprint knockback hits. */
+        public int sprintHits;
         public int maxCombo;
         public int shieldsDisabled;
+        /** Axe shield breaks followed by a melee hit inside shieldPunishTicks. */
+        public int punishedBreaks;
         public int rangedShots;
         public int rangedHits;
         public double rangedAccuracy;
@@ -85,12 +92,20 @@ public final class FightRecord {
         public int wastedHeals;
         public int enemyHeals;
         public Double healEfficiency;
+        /** Armour durability lost to opponents' hits; repairs never subtract. */
         public int armorWear;
+        /** Armour durability taken from opponents. */
+        public int armorWearDealt;
+        public int xpBottlesUsed;
         public double consumedValue;
         public List<LostItem> lostLoot = new ArrayList<>();
         public double lostLootValue;
 
         public double fightScore;
+        /** Weight of this fight in Skill Score. */
+        public Double skillWeight;
+        /** Mean Skill of the opponents before the fight; null when none had enough valid fights. */
+        public Double opponentSkill;
         public double skillBefore;
         public double skillAfter;
         public double eloBefore;

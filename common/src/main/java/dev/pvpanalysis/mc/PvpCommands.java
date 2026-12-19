@@ -283,7 +283,7 @@ public final class PvpCommands {
                 line(s, Texts.HEALS.of(), Texts.HEALS_VALUE.of(p.healsUsed, p.wastedHeals, p.enemyHeals));
             }
             if (!p.consumables.isEmpty()) line(s, Texts.CONSUMABLES.of(), lit(counts(p.consumables)));
-            line(s, Texts.ARMOR_WEAR.of(), lit(String.valueOf(p.armorWear)));
+            line(s, Texts.ARMOR_WEAR.of(), Texts.ARMOR_WEAR_VALUE.of(p.armorWear, p.armorWearDealt, p.xpBottlesUsed));
             line(s, Texts.LOST_LOOT.of(), lit(num(p.lostLootValue)));
             line(s, Texts.ELO_SKILL.of(), lit(signed(p.eloAfter - p.eloBefore) + " / " + signed(p.skillAfter - p.skillBefore)));
         });

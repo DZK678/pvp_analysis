@@ -106,27 +106,27 @@ public record DossierView(
     private static List<Metric> metrics(PlayerProfile p, PvpConfig c) {
         List<FightSample> window = SkillCalculator.window(p.samples, c);
         List<Metric> out = new ArrayList<>();
-        out.add(review(ReviewMetric.DAMAGE_RATIO, window));
-        out.add(review(ReviewMetric.ATTACK_CHARGE, window));
+        out.add(review(ReviewMetric.DAMAGE_RATIO, window, c));
+        out.add(review(ReviewMetric.ATTACK_CHARGE, window, c));
         Double crits = FightProcessor.weightedMean(window, f -> f.critRate, f -> 1);
         out.add(new Metric("crit_rate", Texts.METRIC_CRIT_RATE.of(), crits == null ? null : Msg.literal(pct(crits)),
                 crits == null ? null : clamp(crits), List.of()));
-        out.add(review(ReviewMetric.DEFENSE, window));
+        out.add(review(ReviewMetric.DEFENSE, window, c));
         int parries = p.techniqueTotals.getOrDefault("shield_parry", 0);
         out.add(new Metric("shield_parries", Texts.METRIC_SHIELD_PARRIES.of(),
                 parries == 0 ? null : Msg.literal(String.valueOf(parries)),
                 null, List.of()));
-        out.add(review(ReviewMetric.RETOTEM, window));
-        out.add(review(ReviewMetric.HEAL_EFFICIENCY, window));
-        out.add(review(ReviewMetric.MECHANICS, window));
-        out.add(review(ReviewMetric.CONSISTENCY, window));
+        out.add(review(ReviewMetric.RETOTEM, window, c));
+        out.add(review(ReviewMetric.HEAL_EFFICIENCY, window, c));
+        out.add(review(ReviewMetric.MECHANICS, window, c));
+        out.add(review(ReviewMetric.CONSISTENCY, window, c));
         out.add(techniques("mace_techniques", Texts.METRIC_MACE, MACE_TECHNIQUES, p.techniqueTotals));
         out.add(techniques("spear_techniques", Texts.METRIC_SPEAR, SPEAR_TECHNIQUES, p.techniqueTotals));
         return out;
     }
 
-    private static Metric review(ReviewMetric m, List<FightSample> window) {
-        Double value = m.value(window);
+    private static Metric review(ReviewMetric m, List<FightSample> window, PvpConfig c) {
+        Double value = m.value(window, c);
         if (value == null) return new Metric(m.key, m.label.of(), null, null, List.of());
         return new Metric(m.key, m.label.of(), PlayerReviewAnalyzer.format(value, m.unit), round3(m.score(value)),
                 List.of());

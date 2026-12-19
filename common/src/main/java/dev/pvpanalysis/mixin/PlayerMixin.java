@@ -1,5 +1,6 @@
 package dev.pvpanalysis.mixin;
 
+import dev.pvpanalysis.core.model.ArmorPiece;
 import dev.pvpanalysis.mc.CombatHooks;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -18,7 +19,7 @@ abstract class PlayerMixin {
     @Unique
     private float pvpAnalysis$healthBefore;
     @Unique
-    private int pvpAnalysis$armorBefore;
+    private ArmorPiece[] pvpAnalysis$armorBefore;
     @Unique
     private Item pvpAnalysis$shield;
     @Unique
@@ -28,7 +29,7 @@ abstract class PlayerMixin {
     @Inject(method = "attack", at = @At("HEAD"))
     private void pvpAnalysis$swing(Entity target, CallbackInfo ci) {
         if ((Object) this instanceof ServerPlayer self) {
-            CombatHooks.swingStarted(self, self.getAttackStrengthScale(0.5F));
+            CombatHooks.swingStarted(self, self.getAttackStrengthScale(0.5F), self.isSprinting());
         }
     }
 
@@ -41,7 +42,7 @@ abstract class PlayerMixin {
     private void pvpAnalysis$beforeHurt(DamageSource source, float amount, CallbackInfo ci) {
         if ((Object) this instanceof ServerPlayer self) {
             pvpAnalysis$healthBefore = self.getHealth() + self.getAbsorptionAmount();
-            pvpAnalysis$armorBefore = CombatHooks.armorDurability(self);
+            pvpAnalysis$armorBefore = CombatHooks.armor(self);
         }
     }
 
@@ -49,7 +50,7 @@ abstract class PlayerMixin {
     private void pvpAnalysis$afterHurt(DamageSource source, float amount, CallbackInfo ci) {
         if ((Object) this instanceof ServerPlayer self) {
             float lost = pvpAnalysis$healthBefore - self.getHealth() - self.getAbsorptionAmount();
-            int wear = Math.max(0, pvpAnalysis$armorBefore - CombatHooks.armorDurability(self));
+            int wear = ArmorPiece.lost(pvpAnalysis$armorBefore, CombatHooks.armor(self));
             CombatHooks.playerHurt(self, source, lost, wear);
         }
     }

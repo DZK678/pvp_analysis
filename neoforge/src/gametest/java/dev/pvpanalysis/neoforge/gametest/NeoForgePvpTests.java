@@ -36,6 +36,11 @@ public final class NeoForgePvpTests {
     }
 
     @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void armorSprintAndPunish(GameTestHelper h) {
+        PvpScenarios.armorSprintAndPunish(h);
+    }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
     public static void secondAppleIsWasted(GameTestHelper h) {
         PvpScenarios.secondAppleIsWasted(h);
     }

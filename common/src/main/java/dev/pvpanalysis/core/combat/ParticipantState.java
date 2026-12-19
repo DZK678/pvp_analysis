@@ -62,7 +62,18 @@ public final class ParticipantState {
     public int maxCombo;
     /** Melee hits that belong to a combo (a streak of 3 or more). */
     public int comboHits;
+    /** Sprint knockback hits; the sprint has to be reset before each. */
+    public int sprintHits;
+    /** Damaging hits of any kind, both ways: how much of a fight it was. */
+    public int hitsDealt;
+    public int hitsTaken;
     public int shieldsDisabled;
+    /** This player's hits stopped by an opponent's shield, shield breaks included. */
+    public int hitsBlocked;
+    /** Axe shield breaks followed by a melee hit inside the punish window. */
+    public int punishedBreaks;
+    /** Crits inside the punish window. */
+    public int punishCrits;
     public int rangedShots;
     public int rangedHits;
     long lastShotTick = -1;
@@ -94,7 +105,10 @@ public final class ParticipantState {
     /** Opponents healed by this player's potions. */
     public int enemyHeals;
     public final Map<String, Integer> consumables = new HashMap<>();
-    public int armorWear;
+    /** Armour durability lost to opponents' hits, summed hit by hit, so repairs in between do not hide any. */
+    public int armorDurabilityLost;
+    /** Armour durability this player's hits took from opponents. */
+    public int armorDurabilityDealt;
     public final List<ItemInfo> lostItems = new ArrayList<>();
 
     public ParticipantState(UUID uuid, PlayerSnapshot snapshot) {
@@ -141,7 +155,13 @@ public final class ParticipantState {
         crits += o.crits;
         maxCombo = Math.max(maxCombo, o.maxCombo);
         comboHits += o.comboHits;
+        sprintHits += o.sprintHits;
+        hitsDealt += o.hitsDealt;
+        hitsTaken += o.hitsTaken;
         shieldsDisabled += o.shieldsDisabled;
+        hitsBlocked += o.hitsBlocked;
+        punishedBreaks += o.punishedBreaks;
+        punishCrits += o.punishCrits;
         rangedShots += o.rangedShots;
         rangedHits += o.rangedHits;
         o.techniques.forEach((k, v) -> techniques.merge(k, v, Integer::sum));
@@ -161,7 +181,8 @@ public final class ParticipantState {
         wastedHeals += o.wastedHeals;
         enemyHeals += o.enemyHeals;
         o.consumables.forEach((k, v) -> consumables.merge(k, v, Integer::sum));
-        armorWear += o.armorWear;
+        armorDurabilityLost += o.armorDurabilityLost;
+        armorDurabilityDealt += o.armorDurabilityDealt;
         lostItems.addAll(o.lostItems);
     }
 }

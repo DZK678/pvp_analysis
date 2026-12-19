@@ -86,7 +86,7 @@ final class Arena {
 
     /** A melee hit whose swing started with this attack charge. */
     Arena swing(UUID from, UUID to, double amount, double charge) {
-        return hit(new Hit(from, to, amount, DamageKind.MELEE, SWORD, 0, 1, charge, false, false, 0, 0));
+        return hit(new Hit(from, to, amount, DamageKind.MELEE, SWORD, 0, 1, charge, false, false, false, 0, 0));
     }
 
     Arena spear(UUID from, UUID to, double amount, double distance, double closingSpeed) {
@@ -94,7 +94,7 @@ final class Arena {
     }
 
     Arena spear(UUID from, UUID to, double amount, double distance, double closingSpeed, boolean raised) {
-        return hit(new Hit(from, to, amount, DamageKind.MELEE, SPEAR, 0, 1, Double.NaN, true, raised, distance,
+        return hit(new Hit(from, to, amount, DamageKind.MELEE, SPEAR, 0, 1, Double.NaN, false, true, raised, distance,
                 closingSpeed));
     }
 

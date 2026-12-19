@@ -83,7 +83,9 @@ class RatingTest {
         for (int i = 0; i < 25; i++) samples.add(sample(0.2, 1));
         for (int i = 0; i < 25; i++) samples.add(sample(1.0, 0.25));
         // 25 repeats are worth 6.25 fights, 19 real ones remain
-        assertEquals((6.25 * 1000 + 19 * 200) / 25.25, SkillCalculator.skill(samples, c), 1e-6);
+        double others = (6.25 * 1000 + 18 * 200) / 24.25;
+        double worst = 1 - 0.65 * (others - 200 - 100) / 200; // about 200 points below the others: half the discount
+        assertEquals((6.25 * 1000 + (18 + worst) * 200) / (24.25 + worst), SkillCalculator.skill(samples, c), 1e-6);
     }
 
     @Test

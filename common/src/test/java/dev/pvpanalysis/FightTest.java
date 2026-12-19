@@ -148,7 +148,7 @@ class FightTest {
         FightRecord second = arena.run(100).duel(A, B);
         assertTrue(second.participant(A).repeatOpponent);
         assertEquals(elo, arena.profiles.get(A).elo);
-        assertEquals(0.25, arena.profiles.get(A).samples.get(1).weight);
+        assertEquals(0.25 * arena.profiles.get(A).samples.get(0).weight, arena.profiles.get(A).samples.get(1).weight, 1e-9);
         assertEquals(1, arena.profiles.get(A).validFights);
 
         arena.millis += 15 * 60_000L;

@@ -1,5 +1,6 @@
 package dev.pvpanalysis.core.review;
 
+import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.rating.SkillCalculator;
@@ -17,7 +18,7 @@ enum ReviewMetric {
     DAMAGE_RATIO("damage_ratio", Texts.METRIC_DAMAGE_RATIO, "ratio", f -> f.damageRatio),
     ATTACK_CHARGE("attack_charge", Texts.METRIC_ATTACK_CHARGE, "ratio", null) {
         @Override
-        Double value(List<FightSample> window) {
+        Double value(List<FightSample> window, PvpConfig c) {
             return FightProcessor.weightedMean(window, f -> f.avgAttackCharge, f -> f.chargedHits);
         }
 
@@ -35,7 +36,7 @@ enum ReviewMetric {
     DEFENSE("defense", Texts.METRIC_DEFENSE, "ratio", f -> f.defense),
     RETOTEM("retotem", Texts.METRIC_RETOTEM, "ticks", null) {
         @Override
-        Double value(List<FightSample> window) {
+        Double value(List<FightSample> window, PvpConfig c) {
             return FightProcessor.weightedMean(window, f -> f.avgRetotemTicks, f -> f.retotems);
         }
 
@@ -51,7 +52,13 @@ enum ReviewMetric {
         }
     },
     HEAL_EFFICIENCY("heal_efficiency", Texts.METRIC_HEAL_EFFICIENCY, "ratio", f -> f.healEfficiency),
-    CONSISTENCY("consistency", Texts.METRIC_CONSISTENCY, "ratio", f -> f.consistency);
+    CONSISTENCY("consistency", Texts.METRIC_CONSISTENCY, "ratio", f -> f.consistency) {
+        /** Not judged until it is part of Skill Score. */
+        @Override
+        Double value(List<FightSample> window, PvpConfig c) {
+            return SkillCalculator.hasConsistency(window, c) ? super.value(window, c) : null;
+        }
+    };
 
     final String key;
     final Text label;
@@ -66,7 +73,7 @@ enum ReviewMetric {
     }
 
     /** Window average weighted by fight weight; null when no fight measured it. */
-    Double value(List<FightSample> window) {
+    Double value(List<FightSample> window, PvpConfig c) {
         return FightProcessor.weightedMean(window, perFight, f -> 1);
     }
 

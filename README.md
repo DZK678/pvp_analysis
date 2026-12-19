@@ -80,6 +80,14 @@ List values are written comma-separated; `[]` empties a list.
 | `eloKWin` / `eloKLoss` / `maxEloLoss` | `24` / `12` / `15` | Elo gain, loss and loss cap |
 | `gearPenaltyEnabled`, `eloDecayEnabled` | `false` | Optional gear adjustment and inactivity decay |
 | `spearItemPatterns` | `minecraft:*_spear`, `*:spear`, `*:*_spear` | Item ids treated as spears; `*` matches anything. See [Spears](#spears) |
+| `quickFightMinWeight` | `0.35` | Weight of the shortest quickdrop in Skill Score |
+| `fullFightSeconds` / `fullFightHits` | `30` / `16` | Duration and hits of both sides that make a full fight |
+| `minFightsForConsistency` | `5` | Fights before Consistency counts in Skill Score |
+| `outlierFightWeight` | `0.35` | Lowest weight of the single worst fight; `1` turns this off |
+| `armorTradeWeight` | `0.3` | Largest share of armor wear in Damage Ratio; `0` turns it off |
+| `opponentMinFights` / `opponentFullFights` | `3` / `5` | Valid fights from which an opponent's Skill starts to count, and counts fully |
+| `opponentCeilingMargin` | `250` | A fight can't score above the opponent's Skill plus this |
+| `weakOpponentWeight` | `0.5` | Weight of a win over a far weaker opponent |
 | `healWasteHealthFraction` | `0.85` | Instant health used above this share of max health is wasted. A golden apple is wasted only if absorption and saturation were full too |
 | `techniques.*` | see [Techniques and metrics](#techniques-and-metrics) | Timing windows and distances for technique detection |
 | `webhook.enabled` / `.url` / `.token` | `false` / empty / empty | Webhook export |
@@ -90,7 +98,19 @@ List values are written comma-separated; `[]` empties a list.
 - **No death** means a draw: Skill Score is updated, Elo is not.
 - **Combat logging** is an Elo loss, unless the player was AFK or had no opponent left in the fight. The quitter's Skill Score stays the same unless `killOnCombatLog` is on.
 - **Repeat opponents** on cooldown don't affect Elo, and the fight has a weight of 0.25 in Skill Score.
-- **Mechanics** is made of crit rate or combo control, whichever is higher (30%), combo length (25%), techniques (30%) and shield breaks (15%). Combo control is the share of melee hits that belong to a combo (3 or more in a row), limited by the combo length score. It is there because a sprint hit can never be a crit, so steady combos make up for a low crit rate. Three more parts count only in fights where they were measured, so a fight without them scores as before: attack charge (15%: none at 50% charge or less, full from 90%), defense (10%: parry rate and jump-resets, where resetting half of the hits taken is already perfect, plus a bonus per blocked mace smash) and re-totem speed (10%: full at 4 ticks or less, none from 40).
+- **Mechanics** is made of fighting style (50%), techniques (30%) and shield play (20%). Shield play counts only if an opponent blocked one of your hits with a shield; otherwise its weight goes to the other parts. Attack charge, defense and re-totem speed also join only in fights where they were measured: attack charge (15%: none at 50% charge or less, full from 90%), defense (10%: parry rate and jump-resets, where resetting half of the hits taken is already perfect, plus a bonus per blocked mace smash) and re-totem speed (10%: full at 4 ticks or less, none from 40).
+  - **Fighting style** is `0.75 * max(crit, combo) + 0.25 * min(crit, combo)`. A sprint hit can't be a crit, so one strong style is enough for most tiers, and mastering both is needed for a full score.
+  - **Crit score** is `1 - (1 - rate / 0.6)²`: 25% crits give 0.66, 30% give 0.75, 60% give 1. Each crit on a freshly broken shield adds 0.1, up to 0.2.
+  - **Combo score** uses the same curve on the share of melee hits that belong to combos (3 or more in a row), but is never above the longest streak's score, `(streak - 1) / 5`. Sprint hits add up to 0.2.
+  - **Shield play** is 0.25 per broken shield plus 0.5 if an axe break was followed by a melee hit within `shieldPunishTicks`, up to 1.
+- **Damage Ratio** is dealt / (dealt + taken). In long fights it's blended with the same ratio for armor durability: the share grows from 0% at 100 points of total wear to 30% at 400. Wear is added up hit by hit, so Mending and XP bottles don't hide it. It's skipped if either side took hits without losing durability, such as a player with no armor.
+- **Fight weight** depends on how much of a fight it was: `0.35 + 0.65 * (half by duration up to 30 s + half by hits exchanged up to 16)`. A quickdrop still moves Elo in full.
+- **Consistency** (wins and survival) is left out of Skill Score until the window holds 5 fights that aren't repeats.
+- **One bad fight:** with 5+ fights in the window, the single worst one loses weight, from no change at 100 points below the average of the others down to 0.35 at 300 points.
+- **Opponent's Skill** (never Elo) matters once the opponent has 3 valid fights, and fully from 5. Gaps up to 75 points change nothing, and the effect is full at 300.
+  - Against a stronger opponent, Damage Ratio and Mechanics are lifted: `x + 0.5 * edge * x * (1 - x)`, and half of that for Mechanics. An even trade gains up to 62 points, and being crushed gains nothing.
+  - A win over a weaker opponent has up to half the weight.
+  - No fight scores above the opponent's Skill + 250, or above the Skill you had already proven if that's higher.
 - **Resource Efficiency** loses up to 30% for wasted heals and for healing an opponent.
 
 ## Tiers and review
@@ -107,13 +127,13 @@ Change them with `/pvp config tierThresholds.HT3 720`. They must increase from `
 
 | Metric | Value | Score |
 |---|---|---|
-| `damage_ratio` | Dealt / (dealt + taken) | Same as value |
+| `damage_ratio` | Dealt / (dealt + taken), with armor wear in long fights | Same as value |
 | `attack_charge` | Mean attack charge | 0 at 50% charge, 1 at 90% |
 | `mechanics` | The Mechanics part of Skill Score | Same as value |
 | `defense` | Parries, jump-resets and blocked mace smashes | Same as value |
 | `retotem` | Mean re-totem ticks | 1 at 4 ticks, 0 at 40 |
 | `heal_efficiency` | Useful heals / all heals | Same as value |
-| `consistency` | Win part (60%) plus survival part (40%) | Same as value |
+| `consistency` | Win part (60%) plus survival part (40%), from 5 fights | Same as value |
 
 Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness.
 
@@ -168,6 +188,9 @@ Per-fight metrics in the fight record. A value that couldn't be measured in that
 | `melee_hits_taken`, `jump_resets`, `jump_reset_rate` | Melee hits received and how many were jump-reset |
 | `retotems`, `avg_retotem_ticks` | Totems put back into the offhand after a pop (within 10 seconds), and the mean ticks it took |
 | `heals_used`, `wasted_heals`, `enemy_heals`, `heal_efficiency` | Golden apples and instant health used, the wasted ones, and opponents healed with your potions |
+| `crit_score`, `combo_score`, `sprint_hits`, `punished_breaks` | The two style scores, sprint knockback hits, and axe shield breaks followed by a hit |
+| `armor_wear`, `armor_wear_dealt`, `xp_bottles_used` | Armor durability lost to and taken from opponents, and XP bottles thrown |
+| `skill_weight`, `opponent_skill` | Weight of the fight in Skill Score, and the opponents' mean Skill before it |
 | `spear_hits`, `spear_damage`, `cart_damage` | Spear and TNT minecart damage |
 
 A golden apple is useful when it gives any one of these: health (eaten at or below `healWasteHealthFraction`), at least 1 point of new absorption, or at least 4 points of saturation. So an apple at full health before a trade is not a waste, but a second one on top of full absorption and saturation is. Instant health only restores health, so near full health it is always wasted. Other food is not counted at all.
