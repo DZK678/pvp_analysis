@@ -144,6 +144,7 @@ public final class Texts {
     public static final Text HEALS_VALUE = t("last.heals_value", "%s (%s wasted, %s healed an opponent)");
     public static final Text CONSUMABLES = t("last.consumables", "Consumables");
     public static final Text ARMOR_WEAR = t("last.armor_wear", "Armor wear");
+    public static final Text ARMOR_WEAR_VALUE = t("last.armor_wear_value", "%s lost, %s dealt, %s XP bottles used");
     public static final Text LOST_LOOT = t("last.lost_loot", "Lost loot");
     public static final Text ELO_SKILL = t("last.elo_skill", "Elo / Skill");
 
@@ -230,7 +231,13 @@ public final class Texts {
     public static final Text ADVICE_MECHANICS_COMBO = t("advice.mechanics_combo",
             "Build combos of 3+ hits before they hit back. Your average is %s.");
     public static final Text ADVICE_MECHANICS_TECHNIQUES = t("advice.mechanics_techniques",
-            "Add techniques: Stun Slam, Shield Punish, Breach Swap, a wind charge into a mace hit.");
+            "Add techniques: break shields with an axe and hit within a second, Stun Slam, Breach Swap, a wind charge "
+                    + "into a mace hit.");
+    public static final Text ADVICE_MECHANICS_SECOND_COMBO = t("advice.mechanics_second_combo",
+            "Your crits already carry you. Room to grow for the top tiers: add sprint-reset combos of 3+ hits.");
+    public static final Text ADVICE_MECHANICS_SECOND_CRITS = t("advice.mechanics_second_crits",
+            "Your combos already carry you. Room to grow for the top tiers: add crits, above all right after you "
+                    + "break a shield.");
     public static final Text ADVICE_DEFENSE = t("advice.defense",
             "Defense %s, need %s. Raise your shield just before the hit lands, and jump as you take a hit "
                     + "to cut the knockback.");

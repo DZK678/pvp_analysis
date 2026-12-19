@@ -36,6 +36,7 @@ public final class TechniqueDetector {
         int critsSinceBreak;
         boolean slamCounted;
         boolean punishCounted;
+        boolean breakPunished;
 
         long windChargeTick = NEVER;
 
@@ -154,6 +155,7 @@ public final class TechniqueDetector {
         s.critsSinceBreak = 0;
         s.slamCounted = false;
         s.punishCounted = false;
+        s.breakPunished = false;
     }
 
     /** True when the attacker disabled this victim's shield moments ago (used to credit fight openers). */
@@ -250,6 +252,22 @@ public final class TechniqueDetector {
             found.add(Technique.STUN_SLAM);
         }
         return found;
+    }
+
+    /** The attacker broke this victim's shield with an axe a moment ago. */
+    public boolean inPunishWindow(UUID attacker, UUID victim, long tick) {
+        State s = states.get(attacker);
+        return s != null && victim.equals(s.breakVictim)
+                && within(tick, s.breakTick, config.get().techniques.shieldPunishTicks);
+    }
+
+    /** @return true for the first melee hit inside the punish window, once per break */
+    public boolean punishesBreak(UUID attacker, UUID victim, long tick) {
+        if (!inPunishWindow(attacker, victim, tick)) return false;
+        State s = states.get(attacker);
+        if (s.breakPunished) return false;
+        s.breakPunished = true;
+        return true;
     }
 
     private static boolean slamOpen(State s, UUID victim, long tick, PvpConfig.Techniques t) {

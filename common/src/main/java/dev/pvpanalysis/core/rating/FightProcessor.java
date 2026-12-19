@@ -12,6 +12,7 @@ import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.technique.Technique;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -42,6 +43,9 @@ public final class FightProcessor {
             profile.name = p.name;
             byId.put(p.uuid, profile);
         }
+        // Before any profile changes, so both sides are judged by the Skill they came with
+        Map<UUID, OpponentScaling> scaling = new HashMap<>();
+        for (ParticipantState p : session.participants()) scaling.put(p.uuid, scaling(session, p, byId, c));
         Map<UUID, Double> eloChange = eloChanges(session, validation.eloEligible(), byId, c, nowMillis);
 
         FightRecord record = new FightRecord();
@@ -69,7 +73,9 @@ public final class FightProcessor {
             }
             // A combat logger who was not killed in-game pays with Elo only
             boolean eloOnly = p.combatLogged && !c.killOnCombatLog;
-            FightSample sample = sample(p, r, nowMillis, c);
+            FightSample sample = sample(p, r, scaling.get(p.uuid), record.durationSeconds, nowMillis, c);
+            r.skillWeight = round3(sample.weight);
+            r.opponentSkill = roundOrNull(scaling.get(p.uuid).opponentSkill());
             r.fightScore = round(SkillCalculator.fightScore(sample, c));
             if (validation.valid().contains(p.uuid) && !eloOnly) {
                 r.skillCounted = true;
@@ -85,6 +91,19 @@ public final class FightProcessor {
         }
         startCooldowns(session, validation.eloEligible(), byId, c, nowMillis);
         return record;
+    }
+
+    private static OpponentScaling scaling(CombatSession s, ParticipantState p, Map<UUID, PlayerProfile> profiles,
+                                           PvpConfig c) {
+        PlayerProfile own = profiles.get(p.uuid);
+        List<OpponentScaling.Opponent> opponents = new ArrayList<>();
+        for (UUID id : s.opponentsOf(p.uuid)) {
+            PlayerProfile o = profiles.get(id);
+            if (o == null) continue;
+            double damage = p.damageTo.getOrDefault(id, 0.0) + s.participant(id).damageTo.getOrDefault(p.uuid, 0.0);
+            opponents.add(new OpponentScaling.Opponent(o.skill, o.validFights, damage));
+        }
+        return OpponentScaling.of(own.skill, own.validFights, opponents, c);
     }
 
     /** Elo changes from pre-fight ratings; players whose rating is not affected are absent. */
@@ -136,8 +155,12 @@ public final class FightProcessor {
         r.meleeHits = p.meleeHits;
         r.crits = p.crits;
         r.critRate = StyleCalculator.round(SkillCalculator.critRate(p));
+        r.critScore = round3(SkillCalculator.critScore(p));
+        r.comboScore = round3(SkillCalculator.comboScore(p));
+        r.sprintHits = p.sprintHits;
         r.maxCombo = p.maxCombo;
         r.shieldsDisabled = p.shieldsDisabled;
+        r.punishedBreaks = p.punishedBreaks;
         r.rangedHits = p.rangedHits;
         r.rangedShots = Math.max(p.rangedShots, p.rangedHits);
         r.rangedAccuracy = StyleCalculator.round(SkillCalculator.rangedAccuracy(p));
@@ -165,18 +188,29 @@ public final class FightProcessor {
         r.wastedHeals = p.wastedHeals;
         r.enemyHeals = p.enemyHeals;
         r.healEfficiency = round3(SkillCalculator.healEfficiency(p));
-        r.armorWear = p.armorWear;
-        r.consumedValue = round(costs.consumedValue(p.consumables, p.armorWear));
+        r.armorWear = p.armorDurabilityLost;
+        r.armorWearDealt = p.armorDurabilityDealt;
+        r.xpBottlesUsed = p.consumables.getOrDefault(CombatCostTracker.XP_BOTTLE, 0);
+        r.consumedValue = round(costs.consumedValue(p.consumables, p.armorDurabilityLost));
         r.lostLoot = costs.priceLoot(p.lostItems);
         r.lostLootValue = round(costs.valueOf(p.lostItems));
         return r;
     }
 
-    private static FightSample sample(ParticipantState p, FightRecord.Participant r, long now, PvpConfig c) {
+    private static FightSample sample(ParticipantState p, FightRecord.Participant r,
+                                      OpponentScaling opponents, double seconds, long now, PvpConfig c) {
         FightSample s = new FightSample();
         s.timestamp = now;
-        s.weight = r.repeatOpponent ? c.repeatFightSkillWeight : 1;
-        s.damageRatio = SkillCalculator.damageRatio(p.dealt, p.taken);
+        s.repeat = r.repeatOpponent;
+        s.opponentEdge = opponents.edge();
+        s.scoreCeiling = opponents.ceiling();
+        s.weight = SkillCalculator.lengthWeight(seconds, p.hitsDealt + p.hitsTaken, c);
+        if (s.repeat) s.weight *= c.repeatFightSkillWeight;
+        // Only wins: losing to a weaker player counts in full
+        if (s.opponentEdge < 0 && r.outcome == Outcome.WIN) {
+            s.weight *= 1 + s.opponentEdge * (1 - c.weakOpponentWeight);
+        }
+        s.damageRatio = SkillCalculator.damageTrade(p, c);
         s.mechanics = SkillCalculator.mechanics(p);
         s.efficiency = SkillCalculator.resourceEfficiency(r.consumedValue, p.dealt,
                 SkillCalculator.healEfficiency(p), c);
@@ -184,6 +218,8 @@ public final class FightProcessor {
         s.damageDealt = r.damageDealt;
         s.damageTaken = r.damageTaken;
         s.critRate = r.critRate;
+        s.critScore = r.critScore;
+        s.comboScore = r.comboScore;
         s.maxCombo = r.maxCombo;
         s.consumedValue = r.consumedValue;
         s.avgAttackCharge = r.avgAttackCharge;
@@ -262,6 +298,10 @@ public final class FightProcessor {
 
     private static double round(double v) {
         return Math.round(v * 100) / 100.0;
+    }
+
+    private static Double roundOrNull(Double v) {
+        return v == null ? null : round(v);
     }
 
     private static Double round3(Double v) {

@@ -511,6 +511,54 @@ public final class PvpScenarios {
         });
     }
 
+    /** Mending between hits must not hide armour wear; sprint hits and a punished shield break are counted. */
+    public static void armorSprintAndPunish(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_AXE));
+        b.getInventory().setItem(0, new ItemStack(Items.SHIELD));
+        b.getInventory().setItem(1, new ItemStack(Items.EXPERIENCE_BOTTLE));
+        ItemStack chest = new ItemStack(Items.DIAMOND_CHESTPLATE);
+        b.setItemSlot(EquipmentSlot.CHEST, chest);
+        b.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 1000, 2));
+        int[] wear = new int[2];
+        h.runAtTickTime(READY, () -> {
+            face(a, b);
+            face(b, a);
+            b.startUsingItem(InteractionHand.MAIN_HAND);
+        });
+        h.runAtTickTime(READY + 10, () -> a.attack(b)); // breaks the shield
+        h.runAtTickTime(READY + 20, () -> {
+            b.invulnerableTime = 0;
+            a.attack(b); // inside the punish window
+            wear[0] = chest.getDamageValue();
+            chest.setDamageValue(0); // mended
+            select(b, 1);
+            b.gameMode.useItem(b, b.level(), b.getMainHandItem(), InteractionHand.MAIN_HAND);
+        });
+        h.runAtTickTime(READY + 50, () -> {
+            a.setSprinting(true);
+            b.invulnerableTime = 0;
+            a.attack(b);
+            wear[1] = chest.getDamageValue();
+        });
+        h.runAtTickTime(READY + 55, b::kill);
+        h.runAtTickTime(READY + 58, () -> {
+            FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
+            FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
+            h.assertTrue(wear[0] > 0 && wear[1] > 0, "both hits should wear the chestplate");
+            equal(h, "armor wear", wear[0] + wear[1], pb.armorWear);
+            equal(h, "armor wear dealt", wear[0] + wear[1], pa.armorWearDealt);
+            equal(h, "xp bottles", 1, pb.xpBottlesUsed);
+            equal(h, "shields disabled", 1, pa.shieldsDisabled);
+            equal(h, "punished breaks", 1, pa.punishedBreaks);
+            equal(h, "sprint hits", 1, pa.sprintHits);
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
     /** Pushed the way the Lunge enchantment of backports does it. */
     public static void spearLunge(GameTestHelper h) {
         ServerPlayer a = join(h, 3.5, 4.5);

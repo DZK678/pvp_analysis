@@ -42,6 +42,24 @@ public final class PvpConfig {
     public int minFightsForTop = 5;
     public int topSize = 10;
     public SkillWeights skillWeights = new SkillWeights();
+    /** Weight of the shortest quickdrop in Skill Score; a fight reaches 1 at fullFightSeconds and fullFightHits. */
+    public double quickFightMinWeight = 0.35;
+    public double fullFightSeconds = 30.0;
+    /** Damaging hits of both sides that make a full fight. */
+    public int fullFightHits = 16;
+    /** Consistency (wins and survival) is left out of Skill Score until the window holds this many fights. */
+    public int minFightsForConsistency = 5;
+    /** Weight of the single worst fight when it is far below the rest of 5+ fights; 1 turns this off. */
+    public double outlierFightWeight = 0.35;
+    /** Largest share armour pressure may take in Damage Ratio, reached in long fights; 0 turns it off. */
+    public double armorTradeWeight = 0.30;
+    /** An opponent's Skill starts to count from this many valid fights and counts fully from opponentFullFights. */
+    public int opponentMinFights = 3;
+    public int opponentFullFights = 5;
+    /** A fight cannot score higher than the opponents' Skill plus this (or the Skill already proven, if higher). */
+    public double opponentCeilingMargin = 250.0;
+    /** Weight of a win over a far weaker opponent. */
+    public double weakOpponentWeight = 0.5;
     /** Valid fights needed before a player gets a tier; fewer means UNRANKED. */
     public int minFightsForTier = 5;
     /** Lowest Skill Score of each tier, LT6 to HT1, strictly increasing. */
@@ -174,6 +192,17 @@ public final class PvpConfig {
         if (topSize < 1 || topSize > 100) return "topSize: 1..100";
         if (repeatOpponentCooldownMinutes < 0) return "repeatOpponentCooldownMinutes >= 0";
         if (!in(repeatFightSkillWeight, 0.05, 1)) return "repeatFightSkillWeight: 0.05..1";
+        if (!in(quickFightMinWeight, 0.05, 1)) return "quickFightMinWeight: 0.05..1";
+        if (!in(fullFightSeconds, 1, 3600)) return "fullFightSeconds: 1..3600";
+        if (fullFightHits < 1) return "fullFightHits >= 1";
+        if (minFightsForConsistency < 0) return "minFightsForConsistency >= 0";
+        if (!in(outlierFightWeight, 0, 1)) return "outlierFightWeight: 0..1";
+        if (!in(armorTradeWeight, 0, 1)) return "armorTradeWeight: 0..1";
+        if (opponentMinFights < 1 || opponentFullFights < opponentMinFights) {
+            return "1 <= opponentMinFights <= opponentFullFights";
+        }
+        if (!in(opponentCeilingMargin, 0, 1000)) return "opponentCeilingMargin: 0..1000";
+        if (!in(weakOpponentWeight, 0.05, 1)) return "weakOpponentWeight: 0.05..1";
         if (!in(gearPenaltyMax, 0, 1)) return "gearPenaltyMax: 0..1";
         if (!positive(efficiencyCostReference)) return "efficiencyCostReference > 0";
         double[] nonNegative = {combatLogMinDamage, minMutualDamage, minOneSidedDamage, minFightSeconds, afkSeconds,

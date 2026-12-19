@@ -20,12 +20,17 @@ public final class SkillCalculator {
         return total <= 0 ? 0.5 : dealt / total;
     }
 
-    // Mechanics parts. The first four always count; the optional ones join the average only when the fight
+    // Mechanics parts. The first three always count; the optional ones join the average only when the fight
     // measured them, so a fight without that data scores exactly as before they existed.
-    static final double CRIT = 0.30;
-    static final double COMBO = 0.25;
+    static final double STYLE = 0.50;
     static final double TECHNIQUES = 0.30;
-    static final double SHIELD_BREAKS = 0.15;
+    static final double SHIELD_PLAY = 0.20;
+    /** Share of the stronger of the two styles (crits, combos); the rest rewards mastering both. */
+    static final double DOMINANT_STYLE = 0.75;
+    /** Share of melee hits that are crits, or belong to combos, from which a style is perfect. */
+    static final double FULL_STYLE_RATE = 0.6;
+    /** The most that crits on a broken shield add to the crit score, and sprint hits to the combo score. */
+    static final double STYLE_BONUS = 0.2;
     static final double ATTACK_CHARGE = 0.15;
     static final double DEFENSE = 0.10;
     static final double RETOTEM = 0.10;
@@ -36,15 +41,13 @@ public final class SkillCalculator {
     static final double HEAL_WASTE_PENALTY = 0.3;
 
     public static double mechanics(ParticipantState p) {
-        double combo = comboLength(p);
-        double critsOrCombos = Math.max(critRate(p), comboControl(p));
-        double shields = clamp(p.shieldsDisabled / 2.0);
         double techniques = 0;
         for (Map.Entry<Technique, Integer> e : p.techniques.entrySet()) techniques += e.getKey().weight * e.getValue();
         techniques = clamp(techniques / 4.0);
 
-        double score = critsOrCombos * CRIT + combo * COMBO + techniques * TECHNIQUES + shields * SHIELD_BREAKS;
-        double weight = CRIT + COMBO + TECHNIQUES + SHIELD_BREAKS;
+        double score = styleScore(critScore(p), comboScore(p)) * STYLE + techniques * TECHNIQUES
+                + shieldPlay(p) * SHIELD_PLAY;
+        double weight = STYLE + TECHNIQUES + SHIELD_PLAY;
         Double charge = avgAttackCharge(p);
         if (charge != null) {
             score += attackChargeScore(charge) * ATTACK_CHARGE;
@@ -135,18 +138,74 @@ public final class SkillCalculator {
         return p.meleeHits == 0 ? 0 : clamp((double) p.crits / p.meleeHits);
     }
 
+    /** Rises fast and flattens out: 25% gives 0.66, 30% gives 0.75, 60% and more gives 1. */
+    static double softRate(double rate) {
+        double missing = 1 - clamp(rate / FULL_STYLE_RATE);
+        return 1 - missing * missing;
+    }
+
+    /** Crit style for a bare crit rate, when nothing else is known. */
+    public static double critScore(double critRate) {
+        return softRate(critRate);
+    }
+
+    /** Crit rate on the soft curve, plus 0.1 per crit on a freshly broken shield. */
+    public static double critScore(ParticipantState p) {
+        return clamp(critScore(critRate(p)) + Math.min(STYLE_BONUS, 0.1 * p.punishCrits));
+    }
+
     /** Longest streak: nothing for a single hit, full from 6 hits. */
-    static double comboLength(ParticipantState p) {
-        return clamp((p.maxCombo - 1) / 5.0);
+    public static double comboLength(double maxCombo) {
+        return clamp((maxCombo - 1) / 5.0);
     }
 
     /**
-     * How much a player fights through combos: the share of melee hits that belong to one, limited by the longest
-     * streak. Takes the place of the crit rate when higher, because a sprint hit can never be a crit. One lucky
-     * streak in a long fight is a small share, and one short streak in a short fight is limited by its length.
+     * Share of melee hits inside combos on the same soft curve, limited by the longest streak: one lucky streak in a
+     * long fight is a small share, one short streak in a short fight is short. Sprint hits add up to 0.2.
      */
-    public static double comboControl(ParticipantState p) {
-        return p.meleeHits == 0 ? 0 : Math.min(comboLength(p), clamp((double) p.comboHits / p.meleeHits));
+    public static double comboScore(ParticipantState p) {
+        if (p.meleeHits == 0) return 0;
+        double control = Math.min(comboLength(p.maxCombo), softRate((double) p.comboHits / p.meleeHits));
+        return clamp(control + STYLE_BONUS * clamp((double) p.sprintHits / p.meleeHits));
+    }
+
+    /**
+     * Crits and combos exclude each other hit by hit (a sprint hit cannot be a crit), so the stronger style carries
+     * the score. Mastering only one gives at most 0.75.
+     */
+    public static double styleScore(double critScore, double comboScore) {
+        return DOMINANT_STYLE * Math.max(critScore, comboScore)
+                + (1 - DOMINANT_STYLE) * Math.min(critScore, comboScore);
+    }
+
+    /** Breaking a shield is worth 0.25, hitting the opponent before it is back another 0.5. */
+    static double shieldPlay(ParticipantState p) {
+        return clamp(0.25 * p.shieldsDisabled + 0.5 * p.punishedBreaks);
+    }
+
+    /** Armour wear of both sides at which pressure starts to count, and at which it has its full share. */
+    static final double ARMOR_TRADE_FROM = 100;
+    static final double ARMOR_TRADE_FULL = 400;
+
+    /**
+     * Damage ratio blended with the armour wear ratio. The share of the wear grows from 0 to armorTradeWeight with
+     * the total wear, so only long fights feel it. Skipped when either side was hit without losing durability: an
+     * opponent without armour has none to lose.
+     */
+    public static double damageTrade(ParticipantState p, PvpConfig c) {
+        double ratio = damageRatio(p.dealt, p.taken);
+        boolean comparable = (p.armorDurabilityDealt > 0 || p.hitsDealt == 0)
+                && (p.armorDurabilityLost > 0 || p.hitsTaken == 0);
+        if (!comparable) return ratio;
+        double wear = p.armorDurabilityDealt + p.armorDurabilityLost;
+        double share = c.armorTradeWeight * clamp((wear - ARMOR_TRADE_FROM) / (ARMOR_TRADE_FULL - ARMOR_TRADE_FROM));
+        return ratio * (1 - share) + damageRatio(p.armorDurabilityDealt, p.armorDurabilityLost) * share;
+    }
+
+    /** Weight of a fight by how much of a fight it was: half by duration, half by hits exchanged. */
+    public static double lengthWeight(double seconds, int hits, PvpConfig c) {
+        double full = 0.5 * clamp(seconds / c.fullFightSeconds) + 0.5 * clamp((double) hits / c.fullFightHits);
+        return c.quickFightMinWeight + (1 - c.quickFightMinWeight) * full;
     }
 
     public static double rangedAccuracy(ParticipantState p) {
@@ -180,21 +239,61 @@ public final class SkillCalculator {
 
     /** Score of a single fight, 0..1000. */
     public static double fightScore(FightSample s, PvpConfig c) {
-        PvpConfig.SkillWeights w = c.skillWeights;
-        double sum = w.damageRatio + w.mechanics + w.resourceEfficiency + w.consistency;
-        return 1000 * (s.damageRatio * w.damageRatio + s.mechanics * w.mechanics
-                + s.efficiency * w.resourceEfficiency + s.consistency * w.consistency) / sum;
+        return fightScore(s, c, true);
     }
 
-    /** Weighted average over the window; 0 without fights. */
+    private static double fightScore(FightSample s, PvpConfig c, boolean withConsistency) {
+        PvpConfig.SkillWeights w = c.skillWeights;
+        double other = w.damageRatio + w.mechanics + w.resourceEfficiency;
+        double consistency = withConsistency || other <= 0 ? w.consistency : 0;
+        double score = 1000 * (lift(s.damageRatio, 0.5 * s.opponentEdge) * w.damageRatio
+                + lift(s.mechanics, 0.25 * s.opponentEdge) * w.mechanics
+                + s.efficiency * w.resourceEfficiency + s.consistency * consistency) / (other + consistency);
+        return s.scoreCeiling == null ? score : Math.min(score, s.scoreCeiling);
+    }
+
+    /** Holding one's own against a stronger opponent is worth more; being crushed (0) or perfect (1) stays as is. */
+    private static double lift(double value, double strength) {
+        return strength <= 0 ? value : value + strength * value * (1 - value);
+    }
+
+    /** True once the window says something about winning and surviving: repeat fights do not count. */
+    public static boolean hasConsistency(List<FightSample> window, PvpConfig c) {
+        return window.stream().filter(s -> !s.repeat).count() >= c.minFightsForConsistency;
+    }
+
+    /** Fights needed before the worst one can be called an outlier. */
+    static final int OUTLIER_MIN_FIGHTS = 5;
+    /** The worst fight starts to lose weight this far below the mean of the others, and has the lowest from the second. */
+    static final double OUTLIER_FROM = 100;
+    static final double OUTLIER_FULL = 300;
+
+    /** Weighted average over the window, going easy on one bad fight; 0 without fights. */
     public static double skill(List<FightSample> samples, PvpConfig c) {
+        List<FightSample> window = window(samples, c);
+        boolean consistency = hasConsistency(window, c);
         double sum = 0;
         double weights = 0;
-        for (FightSample s : window(samples, c)) {
-            sum += fightScore(s, c) * s.weight;
+        double worst = Double.POSITIVE_INFINITY;
+        double worstWeight = 0;
+        for (FightSample s : window) {
+            double score = fightScore(s, c, consistency);
+            sum += score * s.weight;
             weights += s.weight;
+            if (score < worst) {
+                worst = score;
+                worstWeight = s.weight;
+            }
         }
-        return weights == 0 ? 0 : sum / weights;
+        if (weights == 0) return 0;
+        if (window.size() >= OUTLIER_MIN_FIGHTS && weights > worstWeight) {
+            double others = (sum - worst * worstWeight) / (weights - worstWeight);
+            double far = clamp((others - worst - OUTLIER_FROM) / (OUTLIER_FULL - OUTLIER_FROM));
+            double removed = worstWeight * (1 - c.outlierFightWeight) * far;
+            sum -= worst * removed;
+            weights -= removed;
+        }
+        return sum / weights;
     }
 
     /**

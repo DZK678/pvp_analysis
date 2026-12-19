@@ -6,6 +6,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.model.FightRecord;
+import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
 
 import java.io.IOException;
@@ -91,6 +92,11 @@ public final class StorageManager {
             // Before the version field the marker was not saved reliably; decay starts counting from now
             p.lastDecayAt = 0;
             p.schemaVersion = 1;
+        }
+        if (p.schemaVersion < 2) {
+            // Repeat opponents used to be the only reason for a weight below 1
+            for (FightSample s : p.samples) s.repeat = s.weight < 1;
+            p.schemaVersion = 2;
         }
     }
 

@@ -63,6 +63,10 @@ public final class DossierBuilder {
         Double jumpResetRate;
         int spearHits;
         double cartDamage;
+        int armorWear;
+        int armorWearDealt;
+        int xpBottlesUsed;
+        int punishedBreaks;
         int healsUsed;
         int wastedHeals;
         int enemyHeals;
@@ -152,6 +156,10 @@ public final class DossierBuilder {
             meleeHitsTaken += p.meleeHitsTaken;
             d.spearHits += p.spearHits;
             d.cartDamage += p.cartDamage;
+            d.armorWear += p.armorWear;
+            d.armorWearDealt += p.armorWearDealt;
+            d.xpBottlesUsed += p.xpBottlesUsed;
+            d.punishedBreaks += p.punishedBreaks;
             d.healsUsed += p.healsUsed;
             d.wastedHeals += p.wastedHeals;
             d.enemyHeals += p.enemyHeals;

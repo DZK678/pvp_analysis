@@ -123,13 +123,18 @@ public final class CombatSessionManager {
         v.taken += hit.amount();
         a.damageTo.merge(v.uuid, hit.amount(), Double::sum);
         v.damageFromThisLife.merge(a.uuid, hit.amount(), Double::sum);
-        v.armorWear += hit.armorWear();
+        v.armorDurabilityLost += hit.armorWear();
+        a.armorDurabilityDealt += hit.armorWear();
+        a.hitsDealt++;
+        v.hitsTaken++;
         v.combo = 0;
 
         boolean maceSmash = detector.isSmash(hit.weapon().weaponKind(), hit.fallDistance());
         switch (hit.kind()) {
             case MELEE -> {
                 a.meleeHits++;
+                if (hit.sprint()) a.sprintHits++;
+                if (detector.punishesBreak(a.uuid, v.uuid, now)) a.punishedBreaks++;
                 v.meleeHitsTaken++;
                 a.combo++;
                 a.maxCombo = Math.max(a.maxCombo, a.combo);
@@ -178,6 +183,7 @@ public final class CombatSessionManager {
         ParticipantState a = inSessionWith(attacker, victim);
         if (a == null) return;
         a.crits++;
+        if (detector.inPunishWindow(attacker, victim, now)) a.punishCrits++;
         a.addTechniques(detector.onCrit(attacker, victim, now));
     }
 

@@ -3,6 +3,7 @@ package dev.pvpanalysis.mc;
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.CombatSessionManager;
+import dev.pvpanalysis.core.model.ArmorPiece;
 import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.Hit;
@@ -67,6 +68,10 @@ public final class CombatHooks {
     /** Items in this tag are spears, whatever their id; empty by default, for datapacks and backport mods. */
     public static final TagKey<Item> SPEARS =
             TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "spears"));
+    private static final EquipmentSlot[] ARMOR_SLOTS =
+            {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+    /** Vanilla gives sprint knockback only above this attack charge. */
+    private static final float SPRINT_HIT_CHARGE = 0.9F;
     private static final Set<String> HEALING_FOODS =
             Set.of("minecraft:golden_apple", "minecraft:enchanted_golden_apple");
 
@@ -93,6 +98,7 @@ public final class CombatHooks {
     /** The player inside {@code Player.attack} and the attack charge when the swing began. */
     private static ServerPlayer swinging;
     private static float swingCharge;
+    private static boolean swingSprint;
 
     private CombatHooks() {
     }
@@ -232,7 +238,8 @@ public final class CombatHooks {
             double charge = kind == DamageKind.MELEE && swinging == attacker ? swingCharge : Double.NaN;
             if (attacker.isFallFlying()) core.sessions.onGliding(attacker.getUUID());
             core.sessions.onHit(new Hit(attacker.getUUID(), victim.getUUID(), amount, kind,
-                    ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear, charge, spear, spearRaised,
+                    ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear, charge,
+                    swinging == attacker && swingSprint, spear, spearRaised,
                     spear ? reach(attacker, victim) : 0, spear ? closingSpeed(attacker, victim) : 0));
         });
     }
@@ -266,9 +273,10 @@ public final class CombatHooks {
     }
 
     /** {@code Player.attack} begins; the charge is read before vanilla resets it. */
-    public static void swingStarted(ServerPlayer player, float charge) {
+    public static void swingStarted(ServerPlayer player, float charge, boolean sprinting) {
         swinging = player;
         swingCharge = charge;
+        swingSprint = sprinting && charge > SPRINT_HIT_CHARGE;
     }
 
     public static void swingFinished(ServerPlayer player) {
@@ -375,14 +383,15 @@ public final class CombatHooks {
                 || stack.is(Items.LINGERING_POTION) || stack.is(Items.EXPERIENCE_BOTTLE);
     }
 
-    public static int armorDurability(LivingEntity entity) {
-        int total = 0;
-        for (EquipmentSlot slot : EquipmentSlot.values()) {
-            if (slot.getType() != EquipmentSlot.Type.HUMANOID_ARMOR) continue;
-            ItemStack stack = entity.getItemBySlot(slot);
-            if (stack.isDamageableItem()) total += stack.getMaxDamage() - stack.getDamageValue();
+    /** The four armour slots right now. */
+    public static ArmorPiece[] armor(LivingEntity entity) {
+        ArmorPiece[] pieces = new ArmorPiece[ARMOR_SLOTS.length];
+        for (int i = 0; i < pieces.length; i++) {
+            ItemStack stack = entity.getItemBySlot(ARMOR_SLOTS[i]);
+            pieces[i] = stack.isEmpty() ? ArmorPiece.NONE
+                    : new ArmorPiece(stack.getItem(), stack.getDamageValue(), stack.isDamageableItem() ? stack.getMaxDamage() : 0);
         }
-        return total;
+        return pieces;
     }
 
     // ---- Helpers ----

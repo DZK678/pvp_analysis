@@ -257,17 +257,26 @@ class CostAndStorageTest {
         core.close();
         Path file = dir.resolve("data/players/" + A + ".json");
         JsonObject json = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-        assertEquals(1, json.get("schema_version").getAsInt());
+        assertEquals(2, json.get("schema_version").getAsInt());
 
         // A file from before the field existed; its decay marker was not reliable
         json.remove("schema_version");
         json.addProperty("last_decay_at", 5L);
+        JsonObject full = new JsonObject();
+        full.addProperty("weight", 1.0);
+        JsonObject repeat = new JsonObject();
+        repeat.addProperty("weight", 0.25);
+        json.getAsJsonArray("samples").add(full);
+        json.getAsJsonArray("samples").add(repeat);
         Files.writeString(file, json.toString());
         core = open();
         PlayerProfile old = core.storage.profile(A);
         assertEquals("Alice", old.name);
         assertEquals(1, old.wins);
-        assertEquals(1, old.schemaVersion);
+        assertEquals(2, old.schemaVersion);
+        int n = old.samples.size();
+        assertFalse(old.samples.get(n - 2).repeat);
+        assertTrue(old.samples.get(n - 1).repeat, "a weight below 1 meant a repeat opponent");
         assertEquals(0, old.lastDecayAt);
         core.close();
     }
