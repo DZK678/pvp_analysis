@@ -40,4 +40,9 @@ public final class FabricPvpTests implements FabricGameTest {
     public void interruptedActions(GameTestHelper h) {
         PvpScenarios.interruptedActions(h);
     }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void knockbackIsNotAJump(GameTestHelper h) {
+        PvpScenarios.knockbackIsNotAJump(h);
+    }
 }

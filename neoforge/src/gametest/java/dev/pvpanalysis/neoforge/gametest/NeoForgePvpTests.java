@@ -44,4 +44,9 @@ public final class NeoForgePvpTests {
     public static void interruptedActions(GameTestHelper h) {
         PvpScenarios.interruptedActions(h);
     }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void knockbackIsNotAJump(GameTestHelper h) {
+        PvpScenarios.knockbackIsNotAJump(h);
+    }
 }

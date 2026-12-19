@@ -52,6 +52,9 @@ public final class TechniqueDetector {
         boolean jumpResetCounted;
     }
 
+    /** Half the gap between a jump (0.42) and the strongest knockback of a hit (0.4). */
+    private static final double JUMP_TOLERANCE = 0.01;
+
     private final Supplier<PvpConfig> config;
     private final Map<UUID, State> states = new HashMap<>();
 
@@ -101,6 +104,16 @@ public final class TechniqueDetector {
     /** An ender pearl just teleported the player. */
     public void onPearlLanded(UUID player, long tick) {
         state(player).pearlTick = tick;
+    }
+
+    /**
+     * Tells a jump from knockback: vanilla treats leaving the ground upwards in any way as a jump. The first tick of
+     * a jump lifts the player by exactly the jump power (0.42 without effects), a hit by 0.4 at most.
+     *
+     * @param rise how far the player moved up in the first tick off the ground
+     */
+    public static boolean isJump(double rise, double jumpPower) {
+        return Math.abs(rise - jumpPower) < JUMP_TOLERANCE;
     }
 
     /** @return true when the jump is a jump-reset of the melee hit just taken (counted once per hit) */

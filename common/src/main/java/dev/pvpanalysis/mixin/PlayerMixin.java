@@ -37,12 +37,6 @@ abstract class PlayerMixin {
         if ((Object) this instanceof ServerPlayer self) CombatHooks.swingFinished(self);
     }
 
-    /** On the server this runs when a movement packet shows the player leaving the ground upwards. */
-    @Inject(method = "jumpFromGround", at = @At("HEAD"))
-    private void pvpAnalysis$jump(CallbackInfo ci) {
-        if ((Object) this instanceof ServerPlayer self) CombatHooks.jumped(self);
-    }
-
     @Inject(method = "actuallyHurt", at = @At("HEAD"))
     private void pvpAnalysis$beforeHurt(DamageSource source, float amount, CallbackInfo ci) {
         if ((Object) this instanceof ServerPlayer self) {
