@@ -19,6 +19,7 @@
 - **1v1 and group fights:** Elo for a kill is split by damage share.
 - **Dossier menu:** `/pvp menu` puts tier, progress, metrics and the review in one window: a chest menu on vanilla clients, a custom screen with the mod. See [Dossier menu](#dossier-menu).
 - **Training spars:** two players agree with `/pvp spar` and get a full breakdown of every fight, with no effect on ratings. See [Sparring](#sparring).
+- **Fair data only:** fights with OP gear, `/kill` or Creative players never reach the ratings. See [Fights that never count](#fights-that-never-count).
 - **Silent by default:** players get no messages unless they run a command or take part in a spar.
 - **English and Ukrainian:** chat is English by default; players with the mod see their game language.
 - **Bot-friendly:** JSON files, an optional webhook, and 7- or 30-day player dossiers.
@@ -83,6 +84,8 @@ When an update changes a default, the file is updated on the next start, but onl
 | `combatLogGraceSeconds` | `45` | Time to reconnect after a lost connection |
 | `ignoreTimeoutCombatLog` | `false` | If `true`, lost connections are recorded but never penalised |
 | `repeatOpponentCooldownMinutes` | `15` | Anti-farm cooldown per opponent |
+| `ignoreOpGear` | `true` | Don't count fights with gear, effects or attributes beyond vanilla limits. See [Fights that never count](#fights-that-never-count) |
+| `maxWeaponAttackDamage` | `15.0` | Highest attack damage of a weapon before enchantments and effects; a netherite axe has 10, a mace 6 |
 | `sparEnabled` | `true` | Allow `/pvp spar`; turning it off ends running spars |
 | `sparDurationMinutes` | `30` | How long a spar lasts |
 | `sparInviteTimeoutSeconds` | `60` | How long a spar request stays open |
@@ -117,6 +120,29 @@ When an update changes a default, the file is updated on the next start, but onl
 - **It ends** after `sparDurationMinutes`, with `/pvp spar off`, when either player leaves, or when the server stops.
 
 Damage, deaths and drops in a spar are real. Leaving in the middle of one costs nothing, though: `killOnCombatLog` only applies to rated fights.
+
+## Fights that never count
+
+Some fights say nothing about skill, so they leave no trace: Elo, Skill Score, tier, wins and losses, the anti-farm cooldown, `fights_history.jsonl`, the dataset and the webhook stay untouched for everyone in them. With `silentTracking` off, the players are told why. In a spar they are always told, instead of getting the report.
+
+**OP gear** (while `ignoreOpGear` is on). The fight goes on, but has no result even if the gear is put away. It is enough that one participant goes over a limit at any moment of the fight:
+
+| What | Limit |
+|---|---|
+| Enchantments on the items in both hands, the armor, and the weapon that dealt the hit | The maximum level of each enchantment, with data packs taken into account |
+| Attack damage of the weapon, before enchantments and effects | `maxWeaponAttackDamage` (15). Only the base counts, so a one-shot with a Density V mace is fine |
+| Max health | 20 |
+| Attack damage of the player without the weapon and effects | Exactly 1: no changed base, added modifiers, or armor and offhand items with attack damage |
+| Effects | Strength II, Resistance IV, Absorption IV, Regeneration II, Instant Damage II |
+
+Servers where mods or data packs go beyond these limits on purpose (extra hearts, stronger weapons) should raise `maxWeaponAttackDamage` or turn `ignoreOpGear` off.
+
+**Admin intervention** (always on). The fight is cancelled at once, and the next hit starts a new one:
+
+- A participant dies to `/kill`, or to another mod that kills players the same way. Falling into the void still counts as a death.
+- A participant switches to Creative or Spectator, or a player in one of these modes hits a participant.
+
+A fight that is already decided is not cancelled: sending the loser to Spectator is fine.
 
 ## How fights are rated
 
@@ -211,7 +237,7 @@ What counts depends on the inventory at the moment of the pop. A totem already i
 | No spare totem anywhere in the inventory, even if one is picked up later | Not judged |
 | The spare is in either hand within `techniques.retotemWindowTicks` (60) | Timed |
 | The spare is taken later, or not at all, and the player lives | Not judged: a shield or a heal came first |
-| The player dies within `techniques.retotemFailTicks` (100) without having taken the spare | Failed re-totem, counted as 40 ticks. The void and `/kill` don't count |
+| The player dies within `techniques.retotemFailTicks` (100) without having taken the spare | Failed re-totem, counted as 40 ticks. The void doesn't count, and `/kill` cancels the whole fight |
 
 ### Debuff potions
 

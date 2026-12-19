@@ -3,12 +3,15 @@ package dev.pvpanalysis.mc;
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.Notifier;
 import dev.pvpanalysis.core.PvpAnalysis;
+import dev.pvpanalysis.core.combat.OpGearRule;
+import dev.pvpanalysis.core.combat.VoidReason;
 import dev.pvpanalysis.core.model.ArmorPiece;
 import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.DebuffThrow;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.model.ItemInfo;
+import dev.pvpanalysis.core.model.Loadout;
 import dev.pvpanalysis.core.model.Meal;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.model.WeaponKind;
@@ -112,6 +115,9 @@ public final class CombatHooks {
     private static ServerPlayer swinging;
     private static float swingCharge;
     private static boolean swingSprint;
+    /** The player an instant damage effect is hurting right now, and its level: it is never an active effect. */
+    private static ServerPlayer harmed;
+    private static int harmLevel;
 
     private CombatHooks() {
     }
@@ -149,17 +155,21 @@ public final class CombatHooks {
         debuffClouds.clear();
         cartOwners.clear();
         swinging = null;
+        harmed = null;
     }
 
     public static void serverTick(MinecraftServer s) {
-        // Both are only valid inside a vanilla call. If another mod threw out of it, the RETURN hook never ran
+        // All are only valid inside a vanilla call. If another mod threw out of it, the RETURN hook never ran
         interacting = null;
         swinging = null;
+        harmed = null;
         guard(() -> {
             for (ServerPlayer p : s.getPlayerList().getPlayers()) {
                 trackMovement(p);
                 trackMotion(p);
                 trackKit(p);
+                checkGear(p, ItemStack.EMPTY);
+                if (ignored(p)) core.sessions.cancel(p.getUUID(), VoidReason.GAME_MODE);
             }
             core.tick(s.getTickCount());
             gone.keySet().removeIf(id -> !core.sessions.isAwaitingReturn(id));
@@ -234,7 +244,11 @@ public final class CombatHooks {
             if (amount <= 0) return;
             lastHurt.put(victim.getUUID(), core.sessions.now());
             ServerPlayer attacker = attackerOf(source);
-            if (attacker == null || attacker == victim || ignored(attacker) || ignored(victim)) return;
+            if (attacker == null || attacker == victim) {
+                checkGear(victim, ItemStack.EMPTY); // a command may have dealt instant damage
+                return;
+            }
+            if (cancelledByGameMode(attacker, victim)) return;
             DamageKind kind = kindOf(source);
             ItemStack weapon = source.getWeaponItem();
             // Backports may give spear hits a damage type of their own; thorns also come "directly" from a player
@@ -255,6 +269,9 @@ public final class CombatHooks {
                     ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear, charge,
                     swinging == attacker && swingSprint, spear, spearRaised,
                     spear ? reach(attacker, victim) : 0, spear ? closingSpeed(attacker, victim) : 0));
+            // Not left to the next tick: a killing blow drops the victim's gear
+            checkGear(attacker, weapon);
+            checkGear(victim, ItemStack.EMPTY);
         });
     }
 
@@ -269,7 +286,7 @@ public final class CombatHooks {
     /** @param ticksUsingShield how long the victim had held the shield up when it blocked */
     public static void shieldHit(ServerPlayer victim, LivingEntity attacker, boolean disabled, int ticksUsingShield) {
         guard(() -> {
-            if (attacker instanceof ServerPlayer a && a != victim && !ignored(a) && !ignored(victim)) {
+            if (attacker instanceof ServerPlayer a && a != victim && !cancelledByGameMode(a, victim)) {
                 core.sessions.onShieldHit(a.getUUID(), victim.getUUID(), disabled,
                         WeaponKind.of(ItemConverter.id(a.getMainHandItem())), ticksUsingShield, a.fallDistance);
             }
@@ -340,10 +357,29 @@ public final class CombatHooks {
         });
     }
 
+    public static void instantDamageStarted(ServerPlayer target, int amplifier) {
+        harmed = target;
+        harmLevel = amplifier + 1;
+    }
+
+    public static void instantDamageFinished() {
+        harmed = null;
+    }
+
+    public static void gameModeChanged(ServerPlayer player) {
+        guard(() -> {
+            if (ignored(player)) core.sessions.cancel(player.getUUID(), VoidReason.GAME_MODE);
+        });
+    }
+
     /** Called right before the inventory is dropped. */
     public static void playerDying(ServerPlayer player, DamageSource source) {
         guard(() -> {
             if (killingLogger || !core.sessions.isInCombat(player.getUUID())) return;
+            if (source.is(DamageTypes.GENERIC_KILL)) {
+                core.sessions.cancel(player.getUUID(), VoidReason.KILL_COMMAND);
+                return;
+            }
             if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) core.sessions.onUnstoppableDeath(player.getUUID());
             core.sessions.onDeath(player.getUUID(), uuid(attackerOf(source)), droppableItems(player));
         });
@@ -476,6 +512,25 @@ public final class CombatHooks {
 
     private static boolean ignored(ServerPlayer p) {
         return p.isCreative() || p.isSpectator();
+    }
+
+    /** A hit by or on a player in Creative or Spectator is not PvP, and ends the fight it lands in. */
+    private static boolean cancelledByGameMode(ServerPlayer attacker, ServerPlayer victim) {
+        ServerPlayer admin = ignored(attacker) ? attacker : ignored(victim) ? victim : null;
+        if (admin == null) return false;
+        core.sessions.cancel(victim.getUUID(), VoidReason.GAME_MODE, admin.getScoreboardName());
+        core.sessions.cancel(admin.getUUID(), VoidReason.GAME_MODE);
+        return true;
+    }
+
+    /** @param weapon what the player has just hit with; the main hand is always checked */
+    private static void checkGear(ServerPlayer p, ItemStack weapon) {
+        UUID id = p.getUUID();
+        if (!core.config.get().ignoreOpGear || !core.sessions.isInCombat(id) || core.sessions.isVoid(id)) return;
+        Loadout loadout = Loadouts.read(p, weapon);
+        if (p == harmed) loadout.effects().put(MobEffects.HARM.getRegisteredName(), harmLevel);
+        VoidReason reason = OpGearRule.check(loadout, core.config.get());
+        if (reason != null) core.sessions.markVoid(id, reason);
     }
 
     private static UUID uuid(ServerPlayer p) {

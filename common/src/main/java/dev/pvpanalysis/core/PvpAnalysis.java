@@ -130,7 +130,20 @@ public final class PvpAnalysis {
         }
     }
 
+    /** Nothing of a void fight may reach the profiles, the history or the webhook. */
+    private void onVoidEnd(CombatSession session) {
+        // Spar messages are always sent: both players expect a report
+        if (config.get().silentTracking && !session.isSpar()) return;
+        for (ParticipantState p : session.participants()) {
+            notifier.message(p.uuid, session.voidReason().text.of(session.voidCulprit()));
+        }
+    }
+
     private void onFightEnd(CombatSession session) {
+        if (session.voidReason() != null) {
+            onVoidEnd(session);
+            return;
+        }
         if (session.isSpar()) {
             onSparEnd(session);
             return;

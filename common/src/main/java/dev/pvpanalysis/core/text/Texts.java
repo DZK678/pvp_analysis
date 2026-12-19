@@ -74,6 +74,19 @@ public final class Texts {
     public static final Text FIGHT_ENDED = t("notify.fight_ended", "Fight over: Elo %s, Skill %s");
     public static final Text FIGHT_ENDED_UNCOUNTED = t("notify.fight_ended_uncounted",
             "Fight over (not counted): Elo %s, Skill %s");
+    /** A fight without a result; the argument is the player it is about. */
+    public static final Text VOID_ENCHANTMENT = t("notify.void_enchantment",
+            "Fight not counted: %s's gear is enchanted beyond the vanilla maximum");
+    public static final Text VOID_WEAPON_DAMAGE = t("notify.void_weapon_damage",
+            "Fight not counted: %s's weapon has too much attack damage");
+    public static final Text VOID_ATTRIBUTE = t("notify.void_attribute",
+            "Fight not counted: %s's max health or attack damage isn't vanilla");
+    public static final Text VOID_EFFECT = t("notify.void_effect",
+            "Fight not counted: %s had an effect stronger than vanilla allows");
+    public static final Text VOID_KILL_COMMAND = t("notify.void_kill_command",
+            "Fight cancelled: %s was killed by a command");
+    public static final Text VOID_GAME_MODE = t("notify.void_game_mode",
+            "Fight cancelled: %s is in Creative or Spectator");
 
     // ---- /pvp stats ----
     public static final Text STATS_HEADER = t("stats.header", "Stats: %s");

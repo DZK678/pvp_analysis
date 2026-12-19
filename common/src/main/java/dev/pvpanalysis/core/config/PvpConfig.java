@@ -37,6 +37,12 @@ public final class PvpConfig {
     public int repeatOpponentCooldownMinutes = 15;
     public double repeatFightSkillWeight = 0.25;
 
+    // Fights that never count
+    /** Fights with gear, effects or attributes beyond vanilla limits are not rated or stored. */
+    public boolean ignoreOpGear = true;
+    /** Highest attack damage of a weapon without enchantments; a netherite axe has 10, a mace 6. */
+    public double maxWeaponAttackDamage = 15.0;
+
     // Sparring
     /** Allows /pvp spar; turning it off ends running spars. A fight in progress keeps its kind. */
     public boolean sparEnabled = true;
@@ -205,6 +211,7 @@ public final class PvpConfig {
         if (minFightsForTier < 0) return "minFightsForTier >= 0";
         if (topSize < 1 || topSize > 100) return "topSize: 1..100";
         if (repeatOpponentCooldownMinutes < 0) return "repeatOpponentCooldownMinutes >= 0";
+        if (!in(maxWeaponAttackDamage, 1, 1e6)) return "maxWeaponAttackDamage: 1..1000000";
         if (sparDurationMinutes < 1 || sparDurationMinutes > 1440) return "sparDurationMinutes: 1..1440";
         if (sparInviteTimeoutSeconds < 5 || sparInviteTimeoutSeconds > 3600) {
             return "sparInviteTimeoutSeconds: 5..3600";
