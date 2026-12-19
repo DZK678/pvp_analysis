@@ -26,6 +26,8 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the logi
   - `cost/CombatCostTracker`, `rating/` (`SkillCalculator`, `OpponentScaling`, `SoftEloCalculator`, `StyleCalculator`, `FightProcessor`, `PvpTier`)
   - `text/` — `Texts` (every player-facing message), `Msg` (key, English fallback, arguments)
   - `review/PlayerReviewAnalyzer` → `PlayerReview` (tier, strengths, weaknesses, advice as `Msg` plus English `recommendations` for JSON); `ReviewMetric` — review metrics; `DossierView` — everything both menus show, already formatted
+  - `spar/SparManager` — `/pvp spar`: requests and running spars, in memory only. `review/SparReport` is the chat report, `review/FightBreakdown` the lines it shares with `/pvp last`
+  - `Notifier` — all chat that is not a command reply; implemented in `CombatHooks`
   - `storage/StorageManager`, `export/` (`WebhookExporter`, `DossierBuilder`), `config/ConfigManager`
 - `mc/` — bridge to Minecraft: `CombatHooks` (all incoming events + per-tick polling: speed, elytra flight, ground, re-totem), `ItemConverter`, `PvpCommands`, `Chat` (`Msg` → component)
   - `mc/menu/DossierMenus` — `/pvp menu` and the hotkey request: sends `OpenDossierPayload` when the client can receive it, otherwise opens `PvpChestMenu`; `DossierChestLayout` fills the 54 slots
@@ -48,7 +50,9 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the logi
 - `PlayerProfile.schemaVersion` is 0 in files from before the field; format changes go into `StorageManager.migrate`. `lastDecayAt` is 0 while Elo decay is off, so enabling it is never retroactive.
 - `CombatHooks.interacting` / `swinging` are also cleared every tick: a RETURN hook does not run when another mod throws. MixinExtras `@WrapMethod` is not an option, early NeoForge 21.1 ships a version without it.
 - Never limit server logic to a dedicated server (`IntegratedServerTest`). The integrated server lives in the client's JVM and a new one starts for every world: static state in `mc/` must be cleared in `serverStopping`. Config and data are in the game folder, shared by all worlds. When the host leaves, vanilla removes them first (`MANUAL`) and then the LAN guests with their connections still open (`KICK`, no penalty), all before `serverStopping`.
-- `silentTracking=true`: no messages to players unless they asked (a command or the menu hotkey counts as asking).
+- `silentTracking=true`: no messages to players unless they asked (a command or the menu hotkey counts as asking). Spar messages and reports are always sent: both players agreed to it.
+- A spar is decided once, when the session is created (`CombatSession.sparPair`), and only ever cleared: a third participant (`join` or `merge`) makes the fight rated. Expiry, quitting or `sparEnabled=false` end the agreement, never the kind of a running fight. Agreeing and ending are refused while `CombatSessionManager.isEngaged` is true for either player (stricter than `isInCombat`: until the session is closed).
+- A spar fight goes through `FightProcessor.analyzeSpar`, which only reads profiles (`storage.profile`, never `getOrCreate`) and returns before anything reaches storage or the webhook. New side effects of a rated fight belong in `process` / `onFightEnd` after the spar branch; new metrics belong in `describe` / `sample`, which both share.
 - Data and webhook JSON is snake_case from the `FightRecord` field names; renaming a field breaks history and the bot.
 - A metric not measured in a fight is `Double = null` (Gson omits it), not 0. Optional parts of Mechanics and style coefficients enter the average only where measured.
 - A golden apple is judged by `Meal` (health, absorption, saturation) from the state before its effects: `completeUsingItem` is hooked at HEAD. Instant health is judged by health alone.
