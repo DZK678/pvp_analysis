@@ -21,6 +21,13 @@ import java.util.Map;
 public final class ConfigManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
+    /**
+     * Written to the file next to the settings but not one itself. The file holds every key, so a changed default
+     * only reaches existing servers through {@link #migrate}.
+     */
+    private static final String VERSION_KEY = "configVersion";
+    private static final int VERSION = 1;
+
     private final Path file;
     private volatile PvpConfig config = new PvpConfig();
 
@@ -36,7 +43,9 @@ public final class ConfigManager {
     public void load() {
         if (Files.exists(file)) {
             try {
-                PvpConfig loaded = GSON.fromJson(Files.readString(file), PvpConfig.class);
+                JsonObject json = GSON.fromJson(Files.readString(file), JsonObject.class);
+                if (json != null) migrate(json);
+                PvpConfig loaded = GSON.fromJson(json, PvpConfig.class);
                 String error = loaded == null ? "empty file" : loaded.validate();
                 if (error != null) throw new IllegalArgumentException(error);
                 config = loaded;
@@ -60,7 +69,29 @@ public final class ConfigManager {
     }
 
     private void save() throws IOException {
-        FileUtil.writeAtomically(file, GSON.toJson(config));
+        JsonObject json = new JsonObject();
+        json.addProperty(VERSION_KEY, VERSION);
+        GSON.toJsonTree(config).getAsJsonObject().asMap().forEach(json::add);
+        FileUtil.writeAtomically(file, GSON.toJson(json));
+    }
+
+    /** Moves values that still equal an old default to the new one; anything an admin chose stays. */
+    private static void migrate(JsonObject json) {
+        int version = json.has(VERSION_KEY) ? json.get(VERSION_KEY).getAsInt() : 0;
+        if (version < 1) {
+            PvpConfig defaults = new PvpConfig();
+            replaceDefault(json, "efficiencyCostReference", 150, defaults.efficiencyCostReference);
+            replaceDefault(json, "armorWearPointValue", 0.2, defaults.armorWearPointValue);
+            if (json.get("techniques") instanceof JsonObject techniques) {
+                replaceDefault(techniques, "shieldParryMaxTicks", 8, defaults.techniques.shieldParryMaxTicks);
+            }
+        }
+    }
+
+    private static void replaceDefault(JsonObject parent, String key, double old, Number updated) {
+        if (parent.get(key) instanceof JsonPrimitive value && value.isNumber() && value.getAsDouble() == old) {
+            parent.addProperty(key, updated);
+        }
     }
 
     /** Gson silently drops the fraction of "2.5" when the field is an int. */

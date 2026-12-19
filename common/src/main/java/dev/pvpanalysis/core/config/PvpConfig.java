@@ -70,8 +70,8 @@ public final class PvpConfig {
     public int minFightsForTier = 5;
     /** Lowest Skill Score of each tier, LT6 to HT1, strictly increasing. */
     public Map<String, Double> tierThresholds = defaultTierThresholds();
-    /** Resource cost per 100 damage at which Resource Efficiency is exactly 0.5. */
-    public double efficiencyCostReference = 150.0;
+    /** Value of consumables per 100 damage at which Resource Efficiency is exactly 0.5, before its bonuses. */
+    public double efficiencyCostReference = 300.0;
 
     // Soft Elo
     public double eloStart = 1000.0;
@@ -100,7 +100,8 @@ public final class PvpConfig {
 
     // Combat cost
     public double enchantLevelValue = 10.0;
-    public double armorWearPointValue = 0.2;
+    /** Price of one lost armour point in the spent value; 0 because Damage Ratio already judges the wear. */
+    public double armorWearPointValue = 0.0;
     public double defaultItemValue = 0.0;
     public Map<String, Double> itemValues = defaultItemValues();
 
@@ -122,9 +123,12 @@ public final class PvpConfig {
         /** Longest gap between two airborne mace smashes of one Wind Burst chain. */
         public int windBurstChainTicks = 60;
         public int pearlMaceTicks = 30;
-        /** A block this soon after raising the shield is a parry; vanilla shields only block from tick 5. */
+        /**
+         * A block this soon after raising the shield is a parry; vanilla shields only block from tick 5. Seven ticks
+         * (0.35 s) leave room for the ping.
+         */
         public int shieldParryMinTicks = 2;
-        public int shieldParryMaxTicks = 8;
+        public int shieldParryMaxTicks = 11;
         public int jumpResetTicks = 4;
         public double cobwebTrapRadius = 2.5;
         public double spearJabMinDistance = 2.5;

@@ -104,10 +104,13 @@ class CostAndStorageTest {
     }
 
     @Test
-    void consumedValueIncludesArmorWear() {
-        CombatCostTracker costs = new CombatCostTracker(PvpConfig::new);
-        assertEquals(100 + 30 + 10, costs.consumedValue(
-                Map.of("minecraft:totem_of_undying", 1, "minecraft:golden_apple", 2), 50), 1e-9);
+    void consumedValueIncludesArmorWearOnlyWhenPriced() {
+        PvpConfig c = new PvpConfig();
+        CombatCostTracker costs = new CombatCostTracker(() -> c);
+        Map<String, Integer> used = Map.of("minecraft:totem_of_undying", 1, "minecraft:golden_apple", 2);
+        assertEquals(130, costs.consumedValue(used, 50), 1e-9, "Damage Ratio already judges the wear");
+        c.armorWearPointValue = 0.2;
+        assertEquals(140, costs.consumedValue(used, 50), 1e-9);
     }
 
     @Test
@@ -126,8 +129,8 @@ class CostAndStorageTest {
         LossReport week = LossReport.of(B, core.storage.fightsSince(B, millis - 7 * DAY).get(), millis - 7 * DAY);
         assertEquals(1, week.fights);
         assertEquals(400, week.lostLootValue, 1e-9);
-        assertEquals(102, week.consumedValue, 1e-9);
-        assertEquals(502, week.totalValue, 1e-9);
+        assertEquals(100, week.consumedValue, 1e-9);
+        assertEquals(500, week.totalValue, 1e-9);
         LossReport month = LossReport.of(B, core.storage.fightsSince(B, millis - 30 * DAY).get(), millis - 30 * DAY);
         assertEquals(900, month.lostLootValue, 1e-9);
         assertEquals(2, month.consumables.get("minecraft:totem_of_undying"));
@@ -340,6 +343,52 @@ class CostAndStorageTest {
         assertTrue(reloaded.get().killOnCombatLog);
         assertTrue(reloaded.get().silentTracking);
         assertEquals(1.0, reloaded.get().itemValues.get("minecraft:dirt"));
+    }
+
+    @Test
+    void combatLoggersAreKilledOnlyWhenAnAdminTurnsItOn() throws Exception {
+        ConfigManager config = new ConfigManager(dir.resolve("config.json"));
+        config.load();
+        assertFalse(config.get().killOnCombatLog);
+        assertTrue(config.keys().contains("killOnCombatLog"));
+        assertEquals("false", config.display("killOnCombatLog"));
+        assertNull(config.set("killOnCombatLog", "true"));
+        assertTrue(config.get().killOnCombatLog);
+    }
+
+    /** The file holds every key, so a server from before the rebalance has the old defaults written out. */
+    @Test
+    void oldDefaultsInTheConfigFileAreUpdatedOnce() throws Exception {
+        Path file = dir.resolve("config.json");
+        Files.writeString(file, """
+                {"killOnCombatLog": true, "efficiencyCostReference": 150.0, "armorWearPointValue": 0.2,
+                 "techniques": {"shieldParryMaxTicks": 8, "jumpResetTicks": 6}}""");
+        ConfigManager config = new ConfigManager(file);
+        config.load();
+        assertEquals(300, config.get().efficiencyCostReference);
+        assertEquals(0, config.get().armorWearPointValue);
+        assertEquals(11, config.get().techniques.shieldParryMaxTicks);
+        assertEquals(6, config.get().techniques.jumpResetTicks);
+        assertTrue(config.get().killOnCombatLog, "the admin's own choice stays");
+        assertFalse(config.keys().contains("configVersion"), "not a setting");
+
+        assertNull(config.set("efficiencyCostReference", "150"));
+        ConfigManager reloaded = new ConfigManager(file);
+        reloaded.load();
+        assertEquals(150, reloaded.get().efficiencyCostReference, "set on purpose after the update");
+    }
+
+    @Test
+    void customisedValuesSurviveTheConfigUpdate() throws Exception {
+        Path file = dir.resolve("config.json");
+        Files.writeString(file, """
+                {"efficiencyCostReference": 200.0, "armorWearPointValue": 0.5,
+                 "techniques": {"shieldParryMaxTicks": 7}}""");
+        ConfigManager config = new ConfigManager(file);
+        config.load();
+        assertEquals(200, config.get().efficiencyCostReference);
+        assertEquals(0.5, config.get().armorWearPointValue);
+        assertEquals(7, config.get().techniques.shieldParryMaxTicks);
     }
 
     @Test

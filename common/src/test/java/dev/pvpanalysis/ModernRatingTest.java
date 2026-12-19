@@ -80,10 +80,10 @@ class ModernRatingTest {
         assertNull(SkillCalculator.defense(p), "two hits taken say too little");
         p.meleeHitsTaken = 10;
         assertEquals(0, SkillCalculator.defense(p), 1e-9);
-        p.techniques.put(Technique.JUMP_RESET, 5); // half the hits: already perfect
+        p.techniques.put(Technique.JUMP_RESET, 4); // 40% of the hits: already perfect
         p.shieldBlocks = 4;
         p.shieldParries = 2;
-        assertEquals(0.75, SkillCalculator.defense(p), 1e-9);
+        assertEquals(0.9, SkillCalculator.defense(p), 1e-9, "half parried: 0.8");
         p.techniques.put(Technique.MACE_BLOCK, 1);
         assertEquals(1, SkillCalculator.defense(p), 1e-9);
         assertEquals((BASE + 0.10) / 1.10, SkillCalculator.mechanics(p), 1e-9);
@@ -104,9 +104,10 @@ class ModernRatingTest {
 
     @Test
     void healEfficiencyScalesResourceEfficiency() {
-        assertEquals(0.5, SkillCalculator.resourceEfficiency(150, 100, null, c), 1e-9);
-        assertEquals(0.5, SkillCalculator.resourceEfficiency(150, 100, 1.0, c), 1e-9);
-        assertEquals(0.35, SkillCalculator.resourceEfficiency(150, 100, 0.0, c), 1e-9);
+        assertEquals(0.5, SkillCalculator.resourceEfficiency(300, 100, null, c), 1e-9);
+        assertEquals(0.5, SkillCalculator.resourceEfficiency(300, 100, 0.7, c), 1e-9, "neither clean nor wasteful");
+        assertEquals(0.625, SkillCalculator.resourceEfficiency(300, 100, 1.0, c), 1e-9, "clean heals");
+        assertEquals(0.25, SkillCalculator.resourceEfficiency(300, 100, 0.0, c), 1e-9, "every heal wasted");
         ParticipantState p = fighter();
         assertNull(SkillCalculator.healEfficiency(p));
         p.heals = 4;
@@ -169,7 +170,7 @@ class ModernRatingTest {
         assertNull(config.set("spearItemPatterns", "weapons:*_lance, spearmod:pike"));
         assertEquals(List.of("weapons:*_lance", "spearmod:pike"), config.get().spearItemPatterns);
         assertNotNull(config.set("spearItemPatterns", "Not A Pattern"));
-        assertNotNull(config.set("techniques.shieldParryMinTicks", "9"), "min above max");
+        assertNotNull(config.set("techniques.shieldParryMinTicks", "12"), "min above max");
         assertNotNull(config.set("healWasteHealthFraction", "1.5"));
         assertNull(config.set("techniques.cobwebTrapRadius", "3"));
 

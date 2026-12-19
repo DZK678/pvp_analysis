@@ -72,11 +72,11 @@ class ConditionalMetricsTest {
         ParticipantState p = critFighter();
         p.meleeHitsTaken = 10;
         p.techniques.put(Technique.JUMP_RESET, 4);
-        assertEquals(0.8, SkillCalculator.defense(p), 1e-9, "no shield: jump-resets alone");
+        assertEquals(1, SkillCalculator.defense(p), 1e-9, "no shield: jump-resets alone");
         p.shieldInKit = true;
-        assertEquals(0.8, SkillCalculator.defense(p), 1e-9, "a shield left in the hotbar costs nothing");
+        assertEquals(1, SkillCalculator.defense(p), 1e-9, "a shield left in the hotbar costs nothing");
         p.shieldBlocks = 2;
-        assertEquals(0.4, SkillCalculator.defense(p), 1e-9, "blocks without a parry");
+        assertEquals(0.8, SkillCalculator.defense(p), 1e-9, "plain blocks are worth 0.6");
     }
 
     @Test

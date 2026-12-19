@@ -40,8 +40,19 @@ public final class SkillCalculator {
     /** Re-totem at or below this many ticks is perfect; at or above the slow mark it scores 0. */
     public static final double RETOTEM_FAST_TICKS = 4;
     public static final double RETOTEM_SLOW_TICKS = 40;
-    /** Share of Resource Efficiency that wasted or enemy heals can take away. */
-    static final double HEAL_WASTE_PENALTY = 0.3;
+    /** A block that is not a parry: the hit was still stopped. A parry is worth 1. */
+    static final double PLAIN_BLOCK = 0.6;
+    /** Share of melee hits taken that are jump-reset, from which jump-resets are perfect. */
+    static final double FULL_JUMP_RESET_RATE = 0.4;
+    /** Heal efficiency that neither raises nor lowers Resource Efficiency. */
+    static final double NEUTRAL_HEALS = 0.7;
+    /** Share of Resource Efficiency lost when every heal is wasted or heals an enemy. */
+    static final double HEAL_WASTE_PENALTY = 0.5;
+    /** Shares of the gap to a perfect score closed by perfectly clean heals, and by damage that cost nothing. */
+    static final double CLEAN_HEAL_BONUS = 0.25;
+    static final double THRIFT_BONUS = 0.25;
+    /** Value the opponents must have spent for the comparison to count in full: four golden apples. */
+    static final double COMPARABLE_SPENDING = 60;
 
     public static double mechanics(ParticipantState p) {
         double score = styleScore(critScore(p), comboScore(p)) * STYLE;
@@ -137,9 +148,10 @@ public final class SkillCalculator {
     }
 
     /**
-     * Defensive play: parry rate and jump-resets (half of all hits taken is already perfect), plus a bonus per
-     * blocked mace smash. Parries are judged only on actual blocks, so fighting without a shield, or with one left
-     * in the hotbar for a totem, costs nothing. Null when there was nothing to defend against.
+     * Defensive play: shield blocks (0.6 for a plain one, 1 for a parry) and jump-resets on a soft curve (20% of
+     * the hits taken gives 0.75, 40% is perfect), plus a bonus per blocked mace smash. The shield is judged only on
+     * actual blocks, so fighting without one, or with one left in the hotbar for a totem, costs nothing. Null when
+     * there was nothing to defend against.
      */
     public static Double defense(ParticipantState p) {
         int maceBlocks = p.count(Technique.MACE_BLOCK);
@@ -148,12 +160,12 @@ public final class SkillCalculator {
         int parts = 0;
         Double parry = shieldParryRate(p);
         if (parry != null) {
-            sum += parry;
+            sum += PLAIN_BLOCK + (1 - PLAIN_BLOCK) * parry;
             parts++;
         }
         Double jump = jumpResetRate(p);
         if (jump != null) {
-            sum += clamp(jump * 2);
+            sum += softRate(jump, FULL_JUMP_RESET_RATE);
             parts++;
         }
         return clamp((parts == 0 ? 0 : sum / parts) + 0.25 * maceBlocks);
@@ -194,7 +206,11 @@ public final class SkillCalculator {
 
     /** Rises fast and flattens out: 25% gives 0.66, 30% gives 0.75, 60% and more gives 1. */
     static double softRate(double rate) {
-        double missing = 1 - clamp(rate / FULL_STYLE_RATE);
+        return softRate(rate, FULL_STYLE_RATE);
+    }
+
+    private static double softRate(double rate, double full) {
+        double missing = 1 - clamp(rate / full);
         return 1 - missing * missing;
     }
 
@@ -278,12 +294,39 @@ public final class SkillCalculator {
         return resourceEfficiency(consumedValue, dealt, null, c);
     }
 
-    /** As above; poor heal efficiency (wasted or enemy heals) removes up to 30% of it. */
+    /** As above, without an opponent to compare with. */
     public static double resourceEfficiency(double consumedValue, double dealt, Double healEfficiency, PvpConfig c) {
+        return resourceEfficiency(consumedValue, dealt, healEfficiency, 0, 0, c);
+    }
+
+    /**
+     * As above, adjusted by how clean the heals were and by how much cheaper the damage was than the opponents'.
+     * Both bonuses close a part of the gap to 1. Spending more than the opponents costs nothing here: a quickdropped
+     * opponent spends nothing, and the winner's own cost is already judged.
+     */
+    public static double resourceEfficiency(double consumedValue, double dealt, Double healEfficiency,
+                                            double opponentConsumedValue, double opponentDealt, PvpConfig c) {
         if (dealt <= 0) return 0;
         double costPer100 = consumedValue * 100.0 / dealt;
-        double base = 1.0 / (1.0 + costPer100 / c.efficiencyCostReference);
-        return healEfficiency == null ? base : base * (1 - HEAL_WASTE_PENALTY * (1 - clamp(healEfficiency)));
+        double score = 1.0 / (1.0 + costPer100 / c.efficiencyCostReference);
+        if (healEfficiency != null) {
+            double clean = clamp(healEfficiency);
+            score = clean >= NEUTRAL_HEALS
+                    ? raise(score, CLEAN_HEAL_BONUS * (clean - NEUTRAL_HEALS) / (1 - NEUTRAL_HEALS))
+                    : score * (1 - HEAL_WASTE_PENALTY * (NEUTRAL_HEALS - clean) / NEUTRAL_HEALS);
+        }
+        if (opponentConsumedValue > 0) {
+            // own cost / opponents' cost, both per damage; opponents who dealt none have an infinite cost
+            double relativeCost = consumedValue * opponentDealt / (opponentConsumedValue * dealt);
+            double comparable = clamp(opponentConsumedValue / COMPARABLE_SPENDING);
+            score = raise(score, THRIFT_BONUS * comparable * clamp(1 - relativeCost));
+        }
+        return score;
+    }
+
+    /** Closes this share of the gap between the score and 1. */
+    private static double raise(double score, double share) {
+        return score + (1 - score) * share;
     }
 
     /** Win part (60%) plus survival part (40%); averaging over fights yields win rate and survivability. */
