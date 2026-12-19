@@ -19,10 +19,12 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
@@ -876,6 +878,91 @@ public final class PvpScenarios {
             quit(b);
             h.succeed();
         });
+    }
+
+    /** A spar through the real commands: consent, a fight that leaves no trace, a third player, and leaving. */
+    public static void spar(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        ServerPlayer c = join(h, 3.5, 6.5);
+        ServerPlayer d = join(h, 5.5, 6.5);
+        for (ServerPlayer p : List.of(a, c)) p.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+
+        h.runAtTickTime(READY, () -> {
+            equal(h, "console", List.of("Only players can spar"), run(h, "pvp spar", 4));
+            equal(h, "request", List.of(), runAs(h, a, "pvp spar " + b.getScoreboardName(), 0));
+            List<String> buttons = buttons(b);
+            equal(h, "buttons", List.of("/pvp spar accept " + a.getScoreboardName(),
+                    "/pvp spar decline " + a.getScoreboardName()), buttons);
+            h.assertFalse(CombatHooks.core().spars.areSparring(a.getUUID(), b.getUUID()), "b has not answered yet");
+            equal(h, "accept", List.of(), runAs(h, b, buttons.get(0).substring(1), 0));
+            h.assertTrue(chat(a).contains("Spar with " + b.getScoreboardName() + " started"), "a is told");
+            runAs(h, a, "pvp spar", 0);
+            h.assertTrue(chat(a).contains("Spar: with " + b.getScoreboardName() + ", "), "status");
+
+            runAs(h, c, "pvp spar " + d.getScoreboardName(), 0);
+            runAs(h, d, "pvp spar " + c.getScoreboardName(), 0); // asking back accepts
+            h.assertTrue(CombatHooks.core().spars.areSparring(c.getUUID(), d.getUUID()), "c and d spar");
+
+            select(b, 3); // not AFK
+            select(d, 3);
+            exchange(a, b);
+            exchange(c, d);
+            h.assertTrue(String.join("", runAs(h, b, "pvp spar off", 0)).contains("in a fight"), "locked mid-fight");
+        });
+        h.runAtTickTime(READY + 70, () -> {
+            b.invulnerableTime = 0;
+            b.setHealth(1);
+            a.attack(b);
+            h.assertTrue(b.isDeadOrDying(), "b should be dead");
+        });
+        h.runAtTickTime(READY + 73, () -> {
+            for (ServerPlayer p : List.of(a, b)) {
+                String chat = chat(p);
+                h.assertTrue(chat.contains("SPAR (not rated)") && chat.contains("Skill for this fight: "), chat);
+                equal(h, "no profile", null, CombatHooks.core().storage.profile(p.getUUID()));
+                equal(h, "no history", null, CombatHooks.core().storage.lastFight(p.getUUID()).join());
+            }
+            // The spar of a and b is still on, but a hitting c makes the other fight a rated one
+            c.invulnerableTime = 0;
+            a.attack(c);
+            h.assertTrue(chat(d).contains("No longer a spar, " + a.getScoreboardName() + " joined"), "d is told");
+            d.invulnerableTime = 0;
+            d.setHealth(1);
+            c.attack(d);
+            quit(a);
+            quit(c);
+            h.assertTrue(chat(b).contains("Spar with " + a.getScoreboardName() + " is over"), "partner is told");
+        });
+        h.runAtTickTime(READY + 78, () -> {
+            h.assertTrue(lastFight(d).valid, "the fight of three is rated");
+            h.assertTrue(CombatHooks.core().storage.profile(c.getUUID()).elo > 1000, "c gained Elo");
+            h.assertFalse(chat(d).contains("SPAR (not rated)"), "no spar report for a rated fight");
+            quit(b);
+            quit(d);
+            h.succeed();
+        });
+    }
+
+    private static List<Component> messages(ServerPlayer p) {
+        LINKS.get(p).channel.flushOutbound();
+        List<Component> out = new ArrayList<>();
+        for (Object packet : LINKS.get(p).channel.outboundMessages()) {
+            if (packet instanceof ClientboundSystemChatPacket chat) out.add(chat.content());
+        }
+        return out;
+    }
+
+    /** All chat a fake client has received so far. */
+    private static String chat(ServerPlayer p) {
+        return String.join("\n", messages(p).stream().map(Component::getString).toList());
+    }
+
+    /** The commands behind the clickable parts of the chat. */
+    private static List<String> buttons(ServerPlayer p) {
+        return messages(p).stream().flatMap(m -> m.toFlatList().stream()).map(m -> m.getStyle().getClickEvent())
+                .filter(e -> e != null && e.getAction() == ClickEvent.Action.RUN_COMMAND).map(ClickEvent::getValue)
+                .distinct().toList();
     }
 
     /** Moves the player as its client would after the knockback the server has just sent. */

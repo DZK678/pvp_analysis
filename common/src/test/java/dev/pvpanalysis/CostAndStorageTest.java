@@ -3,6 +3,7 @@ package dev.pvpanalysis;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
+import dev.pvpanalysis.core.Notifier;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.CombatSessionManager;
 import dev.pvpanalysis.core.model.Hit;
@@ -15,6 +16,8 @@ import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
+import dev.pvpanalysis.core.review.SparReport;
+import dev.pvpanalysis.core.text.Msg;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -27,6 +30,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -52,7 +56,22 @@ class CostAndStorageTest {
 
     private PvpAnalysis open() throws Exception {
         return new PvpAnalysis(dir.resolve("config.json"), dir.resolve("data"), () -> millis,
-                id -> new PlayerSnapshot(id.equals(A) ? "Alice" : "Bob", List.of()), id -> List.of(), (id, text) -> messages.add(text.english()));
+                id -> new PlayerSnapshot(id.equals(A) ? "Alice" : "Bob", List.of()), id -> List.of(), new Notifier() {
+            @Override
+            public void message(UUID to, Msg text) {
+                messages.add(text.english());
+            }
+
+            @Override
+            public void sparInvite(UUID to, String from) {
+                throw new AssertionError("no spars here");
+            }
+
+            @Override
+            public void sparReport(UUID to, SparReport report) {
+                throw new AssertionError("no spars here");
+            }
+        });
     }
 
     private void fight(PvpAnalysis core, List<ItemInfo> loot) {

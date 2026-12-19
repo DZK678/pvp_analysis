@@ -18,7 +18,8 @@
 - **Anti-farm rules:** AFK kills don't count, and repeat fights against the same opponent don't change Elo.
 - **1v1 and group fights:** Elo for a kill is split by damage share.
 - **Dossier menu:** `/pvp menu` puts tier, progress, metrics and the review in one window: a chest menu on vanilla clients, a custom screen with the mod. See [Dossier menu](#dossier-menu).
-- **Silent by default:** players get no messages unless they run a command.
+- **Training spars:** two players agree with `/pvp spar` and get a full breakdown of every fight, with no effect on ratings. See [Sparring](#sparring).
+- **Silent by default:** players get no messages unless they run a command or take part in a spar.
 - **English and Ukrainian:** chat is English by default; players with the mod see their game language.
 - **Bot-friendly:** JSON files, an optional webhook, and 7- or 30-day player dossiers.
 
@@ -47,6 +48,9 @@ All server text is sent as translation keys with an English fallback. Vanilla cl
 | `/pvp top [skill\|elo]` | Everyone | Leaderboard with tiers (requires 5 valid fights) |
 | `/pvp last [player]` | Own: everyone, others: OP | Breakdown of the last fight |
 | `/pvp losses [player] [24h\|7d\|30d]` | Own: everyone, others: OP | Resources spent and loot lost |
+| `/pvp spar [player]` | Everyone | Asks a player to spar, or shows the running spar and open requests. See [Sparring](#sparring) |
+| `/pvp spar accept\|decline [player]` | Everyone | Answers a request; the name is only needed when there are several |
+| `/pvp spar off` | Everyone | Ends the spar for both players |
 | `/pvp dossier <player> [7d\|30d]` | OP | Saves a JSON dossier and sends it to the webhook, if enabled |
 | `/pvp config [key] [value]` | OP | Shows or changes settings without a restart |
 
@@ -69,11 +73,14 @@ List values are written comma-separated; `[]` empties a list.
 |---|---|---|
 | `silentTracking` | `true` | Send players no unprompted messages |
 | `combatTimeoutSeconds` | `25` | Combat tag duration |
-| `killOnCombatLog` | `false` | Also kill combat loggers, dropping their loot |
+| `killOnCombatLog` | `false` | Also kill combat loggers, dropping their loot; never in a spar |
 | `combatLogMinDamage` | `8.0` | Damage dealt + taken after which leaving counts as combat logging; trading hits always counts |
 | `combatLogGraceSeconds` | `45` | Time to reconnect after a lost connection |
 | `ignoreTimeoutCombatLog` | `false` | If `true`, lost connections are recorded but never penalised |
 | `repeatOpponentCooldownMinutes` | `15` | Anti-farm cooldown per opponent |
+| `sparEnabled` | `true` | Allow `/pvp spar`; turning it off ends running spars |
+| `sparDurationMinutes` | `30` | How long a spar lasts |
+| `sparInviteTimeoutSeconds` | `60` | How long a spar request stays open |
 | `skillWindow` / `minFightsForTop` | `25` / `5` | Fights used for Skill Score / needed for the leaderboard |
 | `minFightsForTier` | `5` | Valid fights needed for a tier; fewer means `UNRANKED` |
 | `tierThresholds.LT6` … `.HT1` | `0` … `950` | Lowest Skill Score of each tier. See [Tiers and review](#tiers-and-review) |
@@ -91,6 +98,18 @@ List values are written comma-separated; `[]` empties a list.
 | `healWasteHealthFraction` | `0.85` | Instant health used above this share of max health is wasted. A golden apple is wasted only if absorption and saturation were full too |
 | `techniques.*` | see [Techniques and metrics](#techniques-and-metrics) | Timing windows and distances for technique detection |
 | `webhook.enabled` / `.url` / `.token` | `false` / empty / empty | Webhook export |
+
+## Sparring
+
+`/pvp spar <player>` asks another player for training fights. They get a message with **[Accept]** and **[Decline]** buttons; asking back with the same command accepts too. Each player can have one spar at a time.
+
+- **While the spar is on,** 1v1 fights between the two are analysed as usual. Afterwards both get a full report in chat, even with `silentTracking`: damage, hits, techniques, armor wear, debuffs, tips, and the Skill Score this one fight would be worth.
+- **Nothing is rated or stored.** Elo, Skill Score, tier, wins and losses, the anti-farm cooldown, `fights_history.jsonl` and the webhook stay untouched. `/pvp last` keeps showing the last rated fight.
+- **Strictly 1v1.** If a third player deals damage to either of them or takes damage from them, both are told, and that fight counts as a normal rated one. The spar goes on for the next fights.
+- **Not during a fight.** A spar can't be requested, accepted or turned off while either player is in combat. What a fight is gets decided when it starts, so one that outlives the spar is still a spar.
+- **It ends** after `sparDurationMinutes`, with `/pvp spar off`, when either player leaves, or when the server stops.
+
+Damage, deaths and drops in a spar are real. Leaving in the middle of one costs nothing, though: `killOnCombatLog` only applies to rated fights.
 
 ## How fights are rated
 

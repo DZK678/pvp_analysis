@@ -53,6 +53,7 @@ final class Arena {
         }, s -> {
             ended.add(s);
             records.add(processor.process(s, config, millis));
+        }, (a, b) -> false, (pair, s) -> {
         });
     }
 

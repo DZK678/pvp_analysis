@@ -152,6 +152,11 @@ public final class PlayerReviewAnalyzer {
         return mean == null ? 0 : mean;
     }
 
+    /** "Damage ratio 80%": a translated metric label and its value. */
+    public static Msg labelled(PlayerReview.MetricResult m) {
+        return Texts.LABELLED.of(Texts.metric(m.metric, m.label).of(), format(m.value, m.unit));
+    }
+
     /** Ratios as a percentage, ticks as "N ticks". */
     public static Msg format(double value, String unit) {
         return unit.equals("ticks") ? Texts.TICKS.of(String.format(Locale.ROOT, "%.1f", value))

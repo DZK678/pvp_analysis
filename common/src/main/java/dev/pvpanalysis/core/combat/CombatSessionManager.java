@@ -23,6 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -48,6 +50,8 @@ public final class CombatSessionManager {
     private final Function<UUID, List<ItemInfo>> killLogger;
     private final Consumer<CombatSession> onStart;
     private final Consumer<CombatSession> onEnd;
+    private final BiPredicate<UUID, UUID> sparring;
+    private final BiConsumer<Set<UUID>, CombatSession> onSparBroken;
 
     private final Set<CombatSession> sessions = new LinkedHashSet<>();
     /** Only players whose combat tag is running. */
@@ -56,10 +60,15 @@ public final class CombatSessionManager {
     private final List<Opener> openers = new ArrayList<>();
     private long now;
 
-    /** @param killLogger kills a combat logger (only with killOnCombatLog) and returns the loot that dropped */
+    /**
+     * @param killLogger   kills a combat logger (only with killOnCombatLog) and returns the loot that dropped
+     * @param sparring     whether a fight that starts between these two is a spar
+     * @param onSparBroken gets the sparring pair when others join their fight, which makes it a rated one
+     */
     public CombatSessionManager(Supplier<PvpConfig> config, TechniqueDetector detector,
                                 Function<UUID, PlayerSnapshot> snapshots, LongSupplier clock,
-                                Function<UUID, List<ItemInfo>> killLogger, Consumer<CombatSession> onStart, Consumer<CombatSession> onEnd) {
+                                Function<UUID, List<ItemInfo>> killLogger, Consumer<CombatSession> onStart, Consumer<CombatSession> onEnd,
+                                BiPredicate<UUID, UUID> sparring, BiConsumer<Set<UUID>, CombatSession> onSparBroken) {
         this.config = config;
         this.detector = detector;
         this.snapshots = snapshots;
@@ -67,6 +76,8 @@ public final class CombatSessionManager {
         this.killLogger = killLogger;
         this.onStart = onStart;
         this.onEnd = onEnd;
+        this.sparring = sparring;
+        this.onSparBroken = onSparBroken;
     }
 
     public long now() {
@@ -76,6 +87,11 @@ public final class CombatSessionManager {
     public boolean isInCombat(UUID player) {
         ParticipantState p = active(player);
         return p != null && p.status == ParticipantState.Status.ACTIVE && !expired(p);
+    }
+
+    /** True until the player's fight is closed: the tag may have run out a tick before that. */
+    public boolean isEngaged(UUID player) {
+        return tagged.containsKey(player);
     }
 
     public Collection<CombatSession> sessions() {
@@ -109,7 +125,10 @@ public final class CombatSessionManager {
         CombatSession session = sessionFor(hit.attacker(), hit.victim());
         ParticipantState a = join(session, hit.attacker());
         ParticipantState v = join(session, hit.victim());
-        if (created) a.initiator = true;
+        if (created) {
+            a.initiator = true;
+            if (sparring.test(a.uuid, v.uuid)) session.sparPair = Set.of(a.uuid, v.uuid);
+        }
         session.touch(now, clock.getAsLong());
 
         a.lastHitTick = v.lastHitTick = now;
@@ -469,7 +488,9 @@ public final class CombatSessionManager {
     private void punish(ParticipantState p) {
         p.combatLogged = true;
         p.disconnectStatus = DisconnectStatus.COMBAT_LOG;
-        defeat(p.uuid, null, true, config.get().killOnCombatLog ? killLogger.apply(p.uuid) : List.of());
+        // Leaving a spar costs nothing: both players agreed to a fight without consequences
+        boolean kill = config.get().killOnCombatLog && !tagged.get(p.uuid).isSpar();
+        defeat(p.uuid, null, true, kill ? killLogger.apply(p.uuid) : List.of());
         tagged.remove(p.uuid);
     }
 
@@ -568,6 +589,8 @@ public final class CombatSessionManager {
             tagged.replace(p.uuid, from, into);
         }
         into.defeats.addAll(from.defeats);
+        breakSpar(into.sparPair, into);
+        breakSpar(from.sparPair, into);
         return into;
     }
 
@@ -577,6 +600,13 @@ public final class CombatSessionManager {
         // Primed TNT may still deal damage for someone whose connection was lost
         if (p.status != ParticipantState.Status.DISCONNECTED) p.status = ParticipantState.Status.ACTIVE;
         tagged.put(player, session);
+        if (session.sparPair != null && !session.sparPair.contains(player)) breakSpar(session.sparPair, session);
         return p;
+    }
+
+    private void breakSpar(Set<UUID> pair, CombatSession session) {
+        if (pair == null) return;
+        session.sparPair = null;
+        onSparBroken.accept(pair, session);
     }
 }

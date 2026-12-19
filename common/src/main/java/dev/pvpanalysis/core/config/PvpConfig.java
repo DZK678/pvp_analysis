@@ -20,7 +20,7 @@ public final class PvpConfig {
 
     // Combat session
     public int combatTimeoutSeconds = 25;
-    /** When true, logging out in combat also kills the player (loot drops). */
+    /** When true, logging out in combat also kills the player (loot drops), except in a spar. */
     public boolean killOnCombatLog = false;
     /** How long a player whose connection was lost may take to come back without a penalty. */
     public int combatLogGraceSeconds = 45;
@@ -36,6 +36,12 @@ public final class PvpConfig {
     public double afkSeconds = 5.0;
     public int repeatOpponentCooldownMinutes = 15;
     public double repeatFightSkillWeight = 0.25;
+
+    // Sparring
+    /** Allows /pvp spar; turning it off ends running spars. A fight in progress keeps its kind. */
+    public boolean sparEnabled = true;
+    public int sparDurationMinutes = 30;
+    public int sparInviteTimeoutSeconds = 60;
 
     // Skill score
     public int skillWindow = 25;
@@ -195,6 +201,10 @@ public final class PvpConfig {
         if (minFightsForTier < 0) return "minFightsForTier >= 0";
         if (topSize < 1 || topSize > 100) return "topSize: 1..100";
         if (repeatOpponentCooldownMinutes < 0) return "repeatOpponentCooldownMinutes >= 0";
+        if (sparDurationMinutes < 1 || sparDurationMinutes > 1440) return "sparDurationMinutes: 1..1440";
+        if (sparInviteTimeoutSeconds < 5 || sparInviteTimeoutSeconds > 3600) {
+            return "sparInviteTimeoutSeconds: 5..3600";
+        }
         if (!in(repeatFightSkillWeight, 0.05, 1)) return "repeatFightSkillWeight: 0.05..1";
         if (!in(quickFightMinWeight, 0.05, 1)) return "quickFightMinWeight: 0.05..1";
         if (!in(fullFightSeconds, 1, 3600)) return "fullFightSeconds: 1..3600";

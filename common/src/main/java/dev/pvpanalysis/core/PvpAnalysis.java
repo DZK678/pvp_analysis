@@ -18,21 +18,24 @@ import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
+import dev.pvpanalysis.core.review.SparReport;
 import dev.pvpanalysis.core.rating.SoftEloCalculator;
+import dev.pvpanalysis.core.spar.SparManager;
 import dev.pvpanalysis.core.storage.StorageManager;
 import dev.pvpanalysis.core.technique.TechniqueDetector;
-import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Format;
 import dev.pvpanalysis.core.text.Texts;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
 
 /** Wires the whole mod together for one running server. */
 public final class PvpAnalysis {
@@ -42,19 +45,20 @@ public final class PvpAnalysis {
     public final ConfigManager config;
     public final StorageManager storage;
     public final CombatSessionManager sessions;
+    public final SparManager spars;
     public final WebhookExporter webhook;
     private final FightProcessor processor;
     private final LongSupplier clock;
-    private final BiConsumer<UUID, Msg> notifier;
+    private final Notifier notifier;
 
     /**
      * @param snapshots name and gear of an online player
      * @param killLogger kills a combat logger and returns the dropped loot; only called with killOnCombatLog
-     * @param notifier  sends a chat message to a player; only called when silentTracking is off
+     * @param notifier   chat to a player; with silentTracking on it is only used for spars, which players agree to
      */
     public PvpAnalysis(Path configFile, Path dataDir, LongSupplier clock,
                        Function<UUID, PlayerSnapshot> snapshots, Function<UUID, List<ItemInfo>> killLogger,
-                       BiConsumer<UUID, Msg> notifier) throws IOException {
+                       Notifier notifier) throws IOException {
         this.clock = clock;
         this.notifier = notifier;
         config = new ConfigManager(configFile);
@@ -65,19 +69,22 @@ public final class PvpAnalysis {
         processor = new FightProcessor(new CombatCostTracker(config::get),
                 (id, name) -> storage.getOrCreate(id, name, config.get().eloStart));
         sessions = new CombatSessionManager(config::get, new TechniqueDetector(config::get), snapshots, clock,
-                killLogger, this::onFightStart, this::onFightEnd);
+                killLogger, this::onFightStart, this::onFightEnd, this::areSparring, this::onSparBroken);
+        spars = new SparManager(config::get, clock, sessions::isEngaged, notifier);
         recomputeAll();
         applyDecay();
     }
 
     public void tick(long tick) {
         sessions.tick(tick);
+        spars.tick();
         // The constructor has just done tick 0
         if (tick > 0 && tick % DECAY_INTERVAL_TICKS == 0) applyDecay();
     }
 
     public void close() {
         sessions.closeAll();
+        spars.clear();
         storage.close();
     }
 
@@ -95,10 +102,33 @@ public final class PvpAnalysis {
 
     private void onFightStart(CombatSession session) {
         if (config.get().silentTracking) return;
-        for (ParticipantState p : session.participants()) notifier.accept(p.uuid, Texts.FIGHT_STARTED.of());
+        for (ParticipantState p : session.participants()) notifier.message(p.uuid, Texts.FIGHT_STARTED.of());
+    }
+
+    private boolean areSparring(UUID a, UUID b) {
+        return spars.areSparring(a, b);
+    }
+
+    private void onSparBroken(Set<UUID> pair, CombatSession session) {
+        String others = session.participants().stream().filter(p -> !pair.contains(p.uuid)).map(p -> p.name)
+                .collect(Collectors.joining(", "));
+        for (UUID id : pair) notifier.message(id, Texts.SPAR_BROKEN.of(others));
+    }
+
+    /** Only reads: a spar never reaches the profiles, the history or the webhook. */
+    private void onSparEnd(CombatSession session) {
+        PvpConfig c = config.get();
+        FightProcessor.Spar spar = processor.analyzeSpar(session, c, clock.getAsLong(), storage::profile);
+        for (FightRecord.Participant p : spar.record().participants) {
+            notifier.sparReport(p.uuid, SparReport.of(spar.record(), p, spar.samples().get(p.uuid), c));
+        }
     }
 
     private void onFightEnd(CombatSession session) {
+        if (session.isSpar()) {
+            onSparEnd(session);
+            return;
+        }
         PvpConfig c = config.get();
         long now = clock.getAsLong();
         FightRecord record = processor.process(session, c, now);
@@ -112,13 +142,9 @@ public final class PvpAnalysis {
         if (record.valid) webhook.sendFight(record);
         if (c.silentTracking) return;
         for (FightRecord.Participant p : record.participants) {
-            notifier.accept(p.uuid, (record.valid ? Texts.FIGHT_ENDED : Texts.FIGHT_ENDED_UNCOUNTED).of(
-                    signed(p.eloAfter - p.eloBefore), signed(p.skillAfter - p.skillBefore)));
+            notifier.message(p.uuid, (record.valid ? Texts.FIGHT_ENDED : Texts.FIGHT_ENDED_UNCOUNTED).of(
+                    Format.signed(p.eloAfter - p.eloBefore), Format.signed(p.skillAfter - p.skillBefore)));
         }
-    }
-
-    private static String signed(double v) {
-        return String.format(java.util.Locale.ROOT, "%+.1f", v);
     }
 
     /**

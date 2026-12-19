@@ -17,6 +17,11 @@ public final class CombatSession {
     /** Last damage or defeat: the fight's duration excludes the idle combat-tag tail. */
     public long lastActionTick;
     public long lastActionMillis;
+    /**
+     * The two players of a spar; null for a rated fight. Decided when the fight starts and cleared for good when a
+     * third player takes part, so nothing the players do mid-fight can turn a rated fight into a spar.
+     */
+    Set<UUID> sparPair;
     final Map<UUID, ParticipantState> participants = new LinkedHashMap<>();
     final List<Defeat> defeats = new ArrayList<>();
 
@@ -28,6 +33,11 @@ public final class CombatSession {
     void touch(long tick, long millis) {
         lastActionTick = tick;
         lastActionMillis = millis;
+    }
+
+    /** A training fight between two players who agreed to it: analysed, never rated or stored. */
+    public boolean isSpar() {
+        return sparPair != null;
     }
 
     public Collection<ParticipantState> participants() {
