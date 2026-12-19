@@ -196,6 +196,22 @@ public final class Texts {
     public static final Text CONFIG_UNKNOWN = t("config.unknown", "Unknown setting: %s");
     public static final Text CONFIG_ERROR = t("config.error", "Error: %s");
 
+    // ---- /pvp reset ----
+    public static final Text RESET_NOTICE = t("reset.notice", "An admin has reset your PvP statistics");
+    public static final Text RESET_DONE = t("reset.done", "Statistics of %s have been reset");
+    public static final Text RESET_UNKNOWN = t("reset.unknown", "No statistics found for %s");
+    public static final Text RESET_FIGHT_DROPPED = t("reset.fight_dropped",
+            "This fight won't be counted: an admin has reset statistics");
+    public static final Text RESET_ALL_ASK = t("reset.all_ask",
+            "This resets the statistics of every player. Profiles: %s. Confirm within %s s with /pvp reset all confirm");
+    public static final Text RESET_ALL_CONFIRM = t("reset.all_confirm", "[Confirm reset]");
+    public static final Text RESET_ALL_EXPIRED = t("reset.all_expired",
+            "Nothing to confirm, or the time ran out. Start with /pvp reset all");
+    public static final Text RESET_ALL_DONE = t("reset.all_done",
+            "All statistics have been reset. Profiles: %s. Backup: %s");
+    public static final Text RESET_ALL_FAILED = t("reset.all_failed",
+            "The backup failed, so nothing was reset. See the server log");
+
     // ---- Review metrics (also the client screen labels) ----
     public static final Text METRIC_DAMAGE_RATIO = new Text("metric.pvp_analysis.damage_ratio", "Damage ratio");
     public static final Text METRIC_ATTACK_CHARGE = new Text("metric.pvp_analysis.attack_charge", "Attack charge");

@@ -20,6 +20,7 @@ import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import dev.pvpanalysis.core.review.SparReport;
 import dev.pvpanalysis.core.rating.SoftEloCalculator;
+import dev.pvpanalysis.core.reset.StatsReset;
 import dev.pvpanalysis.core.spar.SparManager;
 import dev.pvpanalysis.core.storage.StorageManager;
 import dev.pvpanalysis.core.technique.TechniqueDetector;
@@ -46,6 +47,7 @@ public final class PvpAnalysis {
     public final StorageManager storage;
     public final CombatSessionManager sessions;
     public final SparManager spars;
+    public final StatsReset resets;
     public final WebhookExporter webhook;
     private final FightProcessor processor;
     private final LongSupplier clock;
@@ -54,7 +56,8 @@ public final class PvpAnalysis {
     /**
      * @param snapshots name and gear of an online player
      * @param killLogger kills a combat logger and returns the dropped loot; only called with killOnCombatLog
-     * @param notifier   chat to a player; with silentTracking on it is only used for spars, which players agree to
+     * @param notifier   chat to a player; with silentTracking on it is only used for spars, which players agree to,
+     *                   and to tell a player that an admin has reset their statistics
      */
     public PvpAnalysis(Path configFile, Path dataDir, LongSupplier clock,
                        Function<UUID, PlayerSnapshot> snapshots, Function<UUID, List<ItemInfo>> killLogger,
@@ -71,6 +74,7 @@ public final class PvpAnalysis {
         sessions = new CombatSessionManager(config::get, new TechniqueDetector(config::get), snapshots, clock,
                 killLogger, this::onFightStart, this::onFightEnd, this::areSparring, this::onSparBroken);
         spars = new SparManager(config::get, clock, sessions::isEngaged, notifier);
+        resets = new StatsReset(storage, sessions, spars, config::get, clock, notifier);
         recomputeAll();
         applyDecay();
     }

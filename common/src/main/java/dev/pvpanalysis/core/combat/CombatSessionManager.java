@@ -562,9 +562,42 @@ public final class CombatSessionManager {
     }
 
     private void close(CombatSession s) {
+        remove(s);
+        onEnd.accept(s);
+    }
+
+    private void remove(CombatSession s) {
         sessions.remove(s);
         for (UUID id : s.participants.keySet()) tagged.remove(id, s);
-        onEnd.accept(s);
+    }
+
+    /**
+     * Drops every fight the player took part in, even one they have already lost, without a result for anyone in it:
+     * the damage of the others cannot be told apart from theirs.
+     *
+     * @return everyone whose fight was dropped, including the player
+     */
+    public Set<UUID> discard(UUID player) {
+        Set<UUID> dropped = new HashSet<>();
+        for (CombatSession s : List.copyOf(sessions)) {
+            if (!s.participants.containsKey(player)) continue;
+            dropped.addAll(s.participants.keySet());
+            remove(s);
+        }
+        openers.removeIf(o -> o.player.equals(player) || o.opponent.equals(player));
+        detector.forget(player);
+        return dropped;
+    }
+
+    /** Drops all fights without a result. @return everyone who was in one */
+    public Set<UUID> discardAll() {
+        Set<UUID> dropped = new HashSet<>();
+        for (CombatSession s : List.copyOf(sessions)) {
+            dropped.addAll(s.participants.keySet());
+            remove(s);
+        }
+        openers.clear();
+        return dropped;
     }
 
     private CombatSession sessionFor(UUID attacker, UUID victim) {

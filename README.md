@@ -53,6 +53,8 @@ All server text is sent as translation keys with an English fallback. Vanilla cl
 | `/pvp spar off` | Everyone | Ends the spar for both players |
 | `/pvp dossier <player> [7d\|30d]` | OP | Saves a JSON dossier and sends it to the webhook, if enabled |
 | `/pvp config [key] [value]` | OP | Shows or changes settings without a restart |
+| `/pvp reset <player>` | OP | Starts one player over, online or offline, by name or UUID. See [Resetting statistics](#resetting-statistics) |
+| `/pvp reset all` | OP | Starts everyone over after a confirmation; the old data goes to a backup folder |
 
 Use `commandPermissionLevel` (default `0`) and `viewOthersPermissionLevel` (default `2`) to change access.
 
@@ -285,6 +287,20 @@ A `MANUAL` or `TIMEOUT` disconnect below the `combatLogMinDamage` threshold isn'
 
 > **Using Velocity or BungeeCord?** If a player loses connection to the proxy, your server may see it as `MANUAL`.
 
+## Resetting statistics
+
+**`/pvp reset <player>`** clears the player's Elo, Skill Score, tier, wins, losses and draws, fight window and techniques.
+
+- Anti-farm cooldowns are cleared on both sides, so the next fight against a recent opponent is rated again.
+- Their spar ends. A fight they are in is dropped without a result for everyone in it.
+- The player gets a chat message if online, even with `silentTracking`.
+- `fights_history.jsonl` stays whole, so opponents keep their history. For the reset player, `/pvp last`, `/pvp losses` and new dossiers only show fights after the reset (`reset_at` in the profile).
+- An online player with that name comes first; use a UUID when a name was reused, or for a player called `all`.
+
+**`/pvp reset all`** shows how many profiles there are and waits 30 seconds for `/pvp reset all confirm` from the same sender. Players also get a **[Confirm reset]** button. Then `players/` and `fights_history.jsonl` move to `pvp_analysis/backups/reset-YYYY-MM-DD_HH-mm-ss/` (server time), and all running fights and spars end. If the backup fails, nothing is reset. Exported dossiers stay where they are.
+
+To restore a backup, stop the server and move both back into `pvp_analysis/`, replacing what is there.
+
 ## JSON and webhook integration
 
 Data is stored in `pvp_analysis/` in the server root (the game folder in singleplayer and LAN worlds):
@@ -294,6 +310,7 @@ Data is stored in `pvp_analysis/` in the server root (the game folder in singlep
 | `players/<uuid>.json` | Player profiles |
 | `fights_history.jsonl` | One finished fight per line, including invalid ones (`"valid": false`) |
 | `dossiers/<uuid>_<N>d.json` | Exported dossiers |
+| `backups/reset-<time>/` | Profiles and history from before a `/pvp reset all` |
 
 A shortened fight record:
 

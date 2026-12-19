@@ -27,6 +27,8 @@ public final class PlayerProfile {
     public long lastFightAt;
     /** Elo decay is applied up to this time; 0 while decay is off. */
     public long lastDecayAt;
+    /** When an admin reset this player, 0 if never; their fights up to this time are no longer theirs to see. */
+    public long resetAt;
     /** Oldest first. */
     public List<FightSample> samples = new ArrayList<>();
     /** Opponent to the time (epoch millis) of the last fight that started the anti-farm cooldown. */

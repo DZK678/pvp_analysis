@@ -187,8 +187,19 @@ public final class SparManager {
     }
 
     public void onQuit(UUID player) {
+        end(player);
+    }
+
+    /** Ends the player's spar and requests whatever they are doing, unlike {@link #off}. */
+    public void end(UUID player) {
         for (Spar s : List.copyOf(spars)) if (s.involves(player)) end(s);
         dropInvites(player);
+    }
+
+    /** Ends every spar and request and tells the players, unlike {@link #clear}. */
+    public void endAll() {
+        for (Spar s : List.copyOf(spars)) end(s);
+        for (Invite i : List.copyOf(invites)) drop(i);
     }
 
     public void clear() {
