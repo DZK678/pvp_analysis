@@ -51,7 +51,8 @@ import java.util.WeakHashMap;
 
 /**
  * Entry points called by the shared mixins and by the loader adapters. Translates Minecraft objects into core events.
- * A failure in analytics is logged and never breaks the game.
+ * A failure in analytics is logged and never breaks the game. Logical server only: in singleplayer the client thread
+ * shares these classes, so mixins into code both sides run must check for {@link ServerPlayer} first.
  */
 public final class CombatHooks {
     private static final int KNOCKBACK_TICKS = 20;

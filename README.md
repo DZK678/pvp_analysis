@@ -2,7 +2,7 @@
 
 # PvP Analysis
 
-**PvP analytics for Minecraft 1.21.1 servers (Fabric and NeoForge).** Tracks every fight on your server: rates skill, spots techniques, counts what each fight cost and exports it all as JSON. Players don't need the mod. If they install it, they get a dossier screen.
+**PvP analytics for Minecraft 1.21.1 servers, singleplayer and LAN worlds (Fabric and NeoForge).** Tracks every fight: rates skill, spots techniques, counts what each fight cost and exports it all as JSON. Players don't need the mod. If they install it, they get a dossier screen.
 
 ## Features
 
@@ -24,12 +24,14 @@
 
 ## Installation
 
-Requires a dedicated server with Java 21. Put the jar for your loader in `mods/`:
+Requires Java 21. Put the jar for your loader in `mods/` of the server, or of your own game for singleplayer and LAN worlds:
 
 - **Fabric:** `pvp_analysis-fabric-1.21.1-1.0.0.jar` and [Fabric API](https://modrinth.com/mod/fabric-api)
 - **NeoForge 21.1.x:** `pvp_analysis-neoforge-1.21.1-1.0.0.jar`
 
-**Clients (optional):** put the same jar in a client's `mods/` (plus Fabric API on Fabric) for the dossier screen, the hotkey and translated chat. Vanilla clients join as usual, use every command and get a chest menu from `/pvp menu`. The client part does nothing in singleplayer, and a modded client can still join servers without the mod.
+**Clients (optional):** put the same jar in a client's `mods/` (plus Fabric API on Fabric) for the dossier screen, the hotkey and translated chat. Vanilla clients join as usual, use every command and get a chest menu from `/pvp menu`. A modded client can still join servers without the mod.
+
+**Singleplayer and Open to LAN:** the analytics run in your game, with every command, the menu and the hotkey. Only the host needs the mod. Settings and data are in your game folder (`.minecraft/`) and shared by all your worlds. `/pvp config` and other OP commands need cheats to be allowed. A host who leaves mid-fight counts as `MANUAL`, like any other player; the guests this disconnects get no penalty.
 
 ### Language
 
@@ -202,7 +204,7 @@ A `MANUAL` or `TIMEOUT` disconnect below the `combatLogMinDamage` threshold isn'
 
 ## JSON and webhook integration
 
-Data is stored in `pvp_analysis/` in the server root:
+Data is stored in `pvp_analysis/` in the server root (the game folder in singleplayer and LAN worlds):
 
 | File | Contents |
 |---|---|

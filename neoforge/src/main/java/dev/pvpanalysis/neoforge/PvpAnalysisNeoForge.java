@@ -9,7 +9,6 @@ import dev.pvpanalysis.network.DossierNetwork;
 import dev.pvpanalysis.network.OpenDossierPayload;
 import dev.pvpanalysis.network.RequestDossierPayload;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
@@ -22,17 +21,17 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 /**
- * Both dists: the optional dossier payloads, so vanilla clients may still join. On a dedicated server also the
- * analytics; the client part lives in {@link PvpAnalysisNeoForgeClient}.
+ * Both dists: the analytics of the logical server (dedicated, singleplayer or Open to LAN) and the optional dossier
+ * payloads, so vanilla clients may still join. The client part lives in {@link PvpAnalysisNeoForgeClient}.
  */
 @Mod(Constants.MOD_ID)
 public final class PvpAnalysisNeoForge {
     private static final String PROTOCOL = "1";
 
-    public PvpAnalysisNeoForge(IEventBus modBus, Dist dist) {
+    public PvpAnalysisNeoForge(IEventBus modBus) {
         modBus.addListener(PvpAnalysisNeoForge::registerPayloads);
-        if (!dist.isDedicatedServer()) return;
 
+        // Server events: on a client they only fire for its integrated server
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener((ServerStartingEvent e) -> CombatHooks.serverStarting(e.getServer()));
         bus.addListener((ServerStoppingEvent e) -> CombatHooks.serverStopping());

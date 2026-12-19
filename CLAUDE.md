@@ -1,6 +1,6 @@
 # PvP Analysis
 
-Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the server: PvP sessions, Skill Score, soft Elo, techniques, combat cost, AI export. The client part is optional and only adds the custom dossier screen; vanilla clients get a chest menu.
+Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the logical server (dedicated, singleplayer or Open to LAN): PvP sessions, Skill Score, soft Elo, techniques, combat cost, AI export. The client part is optional and only adds the custom dossier screen; vanilla clients get a chest menu.
 
 ## Language
 
@@ -31,10 +31,10 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the serv
   - `mc/menu/DossierMenus` — `/pvp menu` and the hotkey request: sends `OpenDossierPayload` when the client can receive it, otherwise opens `PvpChestMenu`; `DossierChestLayout` fills the 54 slots
 - `network/` — `OpenDossierPayload` (S2C), `RequestDossierPayload` (C2S), `DossierNetwork` (send hooks the loader sets). Both payloads are optional: vanilla clients join without them
 - `client/` — **client only**: `PvpDossierScreen` (its arithmetic is in `DossierGeometry`), `DossierClient` (hotkey, payload handler). Referenced only from the loaders' client entrypoints and from the body of the NeoForge client payload handler; `ClientIsolationTest` fails if other code imports it or `net.minecraft.client`
-- `mixin/` — mixins shared by both loaders, in the `server` list of `pvp_analysis.mixins.json` (not applied on clients); they only call `CombatHooks`. `Player.attack` (charge is read at HEAD, vanilla resets it before the damage), `Player.jumpFromGround` (the server calls it from the movement packet), `blockUsingShield`, `BlockItem.place` (cobweb), `ThrownEnderpearl.onHit` (after the real teleport), `HealOrHarmMobEffect` (package-private, via `targets`)
+- `mixin/` — mixins shared by both loaders, in the `mixins` list of `pvp_analysis.mixins.json`, so they also apply on clients for the integrated server; they only call `CombatHooks`, and code both sides run must check `instanceof ServerPlayer` first. `Player.attack` (charge is read at HEAD, vanilla resets it before the damage), `Player.jumpFromGround` (the server calls it from the movement packet), `blockUsingShield`, `BlockItem.place` (cobweb), `ThrownEnderpearl.onHit` (after the real teleport), `HealOrHarmMobEffect` (package-private, via `targets`)
 - `resources/data/pvp_analysis/tags/item/spears.json` — empty `#pvp_analysis:spears` tag for data packs and backports
 
-`fabric/`, `neoforge/` compile the `common` sources into their own jar. Fabric: `main` registers payload types and the C2S receiver, `server` registers start/stop/tick/commands, `client` the screen and hotkey. NeoForge: `PvpAnalysisNeoForge` (all dists) registers optional payloads and, on a dedicated server, the server hooks; `PvpAnalysisNeoForgeClient` (`Dist.CLIENT`) the hotkey.
+`fabric/`, `neoforge/` compile the `common` sources into their own jar. Fabric: `main` registers payload types, the C2S receiver and start/stop/tick/commands, `client` the screen and hotkey. NeoForge: `PvpAnalysisNeoForge` (all dists) registers optional payloads and the server hooks; `PvpAnalysisNeoForgeClient` (`Dist.CLIENT`) the hotkey.
 `common/src/gametest` — game test scenarios shared by both loaders.
 
 ## Important rules
@@ -47,6 +47,7 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the serv
 - `core` and profiles are server thread only; `StorageManager` has one write thread and one read thread (a read waits for the writes queued before it, a write never waits for reads); the webhook is async.
 - `PlayerProfile.schemaVersion` is 0 in files from before the field; format changes go into `StorageManager.migrate`. `lastDecayAt` is 0 while Elo decay is off, so enabling it is never retroactive.
 - `CombatHooks.interacting` / `swinging` are also cleared every tick: a RETURN hook does not run when another mod throws. MixinExtras `@WrapMethod` is not an option, early NeoForge 21.1 ships a version without it.
+- Never limit server logic to a dedicated server (`IntegratedServerTest`). The integrated server lives in the client's JVM and a new one starts for every world: static state in `mc/` must be cleared in `serverStopping`. Config and data are in the game folder, shared by all worlds. When the host leaves, vanilla removes them first (`MANUAL`) and then the LAN guests with their connections still open (`KICK`, no penalty), all before `serverStopping`.
 - `silentTracking=true`: no messages to players unless they asked (a command or the menu hotkey counts as asking).
 - Data and webhook JSON is snake_case from the `FightRecord` field names; renaming a field breaks history and the bot.
 - A metric not measured in a fight is `Double = null` (Gson omits it), not 0. Optional parts of Mechanics and style coefficients enter the average only where measured; a fight without the new data must give the same Skill as before.
