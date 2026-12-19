@@ -74,4 +74,9 @@ public final class NeoForgePvpTests {
     public static void debuffsAndKit(GameTestHelper h) {
         PvpScenarios.debuffsAndKit(h);
     }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void spar(GameTestHelper h) {
+        PvpScenarios.spar(h);
+    }
 }

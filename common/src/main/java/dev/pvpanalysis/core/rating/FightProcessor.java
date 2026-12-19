@@ -49,15 +49,8 @@ public final class FightProcessor {
         for (ParticipantState p : session.participants()) scaling.put(p.uuid, scaling(session, p, byId, c));
         Map<UUID, Double> eloChange = eloChanges(session, validation.eloEligible(), byId, c, nowMillis);
 
-        FightRecord record = new FightRecord();
-        record.fightId = session.id;
-        record.timestamp = nowMillis;
-        record.startedAt = session.startMillis;
-        record.durationSeconds = session.durationSeconds();
-        record.type = session.participants().size() == 2 ? "1v1" : "group";
-        record.valid = !validation.eloEligible().isEmpty();
-
-        double totalDamage = session.participants().stream().mapToDouble(p -> p.dealt).sum();
+        FightRecord record = newRecord(session, validation, nowMillis);
+        double totalDamage = totalDamage(session);
         for (ParticipantState p : session.participants()) {
             PlayerProfile profile = byId.get(p.uuid);
             Set<UUID> opponents = session.opponentsOf(p.uuid);
@@ -92,6 +85,50 @@ public final class FightProcessor {
         }
         startCooldowns(session, validation.eloEligible(), byId, c, nowMillis);
         return record;
+    }
+
+    /** A spar: the record and what it would have added to each profile. */
+    public record Spar(FightRecord record, Map<UUID, FightSample> samples) {
+    }
+
+    /**
+     * Analyses a spar with the same rules as {@link #process}, but only reads profiles and creates none.
+     * The rating fields of the record (Elo, Skill, tier, cooldown) stay empty.
+     *
+     * @param known an existing profile or null
+     */
+    public Spar analyzeSpar(CombatSession session, PvpConfig c, long nowMillis, Function<UUID, PlayerProfile> known) {
+        Map<UUID, PlayerProfile> byId = new HashMap<>();
+        for (ParticipantState p : session.participants()) {
+            PlayerProfile profile = known.apply(p.uuid);
+            byId.put(p.uuid, profile != null ? profile : new PlayerProfile(p.uuid, p.name, c.eloStart));
+        }
+        FightRecord record = newRecord(session, FightValidator.validate(session, c), nowMillis);
+        Map<UUID, FightSample> samples = new HashMap<>();
+        double totalDamage = totalDamage(session);
+        for (ParticipantState p : session.participants()) {
+            FightRecord.Participant r = describe(session, p, totalDamage);
+            FightSample sample = sample(p, r, scaling(session, p, byId, c), record.durationSeconds, nowMillis, c);
+            r.fightScore = round(SkillCalculator.fightScore(sample, c));
+            record.participants.add(r);
+            samples.put(p.uuid, sample);
+        }
+        return new Spar(record, samples);
+    }
+
+    private static FightRecord newRecord(CombatSession session, FightValidator.Result validation, long nowMillis) {
+        FightRecord record = new FightRecord();
+        record.fightId = session.id;
+        record.timestamp = nowMillis;
+        record.startedAt = session.startMillis;
+        record.durationSeconds = session.durationSeconds();
+        record.type = session.participants().size() == 2 ? "1v1" : "group";
+        record.valid = !validation.eloEligible().isEmpty();
+        return record;
+    }
+
+    private static double totalDamage(CombatSession session) {
+        return session.participants().stream().mapToDouble(p -> p.dealt).sum();
     }
 
     private static OpponentScaling scaling(CombatSession s, ParticipantState p, Map<UUID, PlayerProfile> profiles,

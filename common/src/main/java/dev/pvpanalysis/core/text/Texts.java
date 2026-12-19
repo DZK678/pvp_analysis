@@ -136,6 +136,8 @@ public final class Texts {
     public static final Text DEFENSE = t("last.defense", "Defense");
     public static final Text DEFENSE_VALUE = t("last.defense_value",
             "%s shield blocks (%s parries), %s jump-resets on %s hits taken");
+    public static final Text DEBUFFS = t("last.debuffs", "Debuff potions");
+    public static final Text DEBUFFS_VALUE = t("last.debuffs_value", "%s thrown, %s missed, %s hit the thrower");
     public static final Text TOTEMS = t("last.totems", "Totems popped");
     public static final Text TOTEMS_VALUE = t("last.totems_value", "%s (everything spent: %s)");
     public static final Text TOTEMS_VALUE_RETOTEM = t("last.totems_value_retotem",
@@ -147,6 +149,42 @@ public final class Texts {
     public static final Text ARMOR_WEAR_VALUE = t("last.armor_wear_value", "%s lost, %s dealt, %s XP bottles used");
     public static final Text LOST_LOOT = t("last.lost_loot", "Lost loot");
     public static final Text ELO_SKILL = t("last.elo_skill", "Elo / Skill");
+
+    // ---- Sparring ----
+    public static final Text SPAR_DISABLED = t("spar.disabled", "Sparring is turned off on this server");
+    public static final Text SPAR_PLAYERS_ONLY = t("spar.players_only", "Only players can spar");
+    public static final Text SPAR_OFFLINE = t("spar.offline", "%s is not online");
+    public static final Text SPAR_SELF = t("spar.self", "You can't spar with yourself");
+    public static final Text SPAR_IN_FIGHT = t("spar.in_fight", "You or %s are in a fight, try again when it's over");
+    public static final Text SPAR_ALREADY = t("spar.already",
+            "You're already sparring with %s. End it with /pvp spar off");
+    public static final Text SPAR_OTHER_BUSY = t("spar.other_busy", "%s is already sparring with someone");
+    public static final Text SPAR_ALREADY_ASKED = t("spar.already_asked",
+            "You've already asked %s, wait for an answer");
+    public static final Text SPAR_REQUESTED = t("spar.requested", "Spar request sent to %s, open for %s s");
+    public static final Text SPAR_INVITE = t("spar.invite",
+            "%s asks you to spar: training fights that don't change Elo or Skill");
+    public static final Text SPAR_ACCEPT = t("spar.accept", "[Accept]");
+    public static final Text SPAR_DECLINE = t("spar.decline", "[Decline]");
+    public static final Text SPAR_NO_REQUESTS = t("spar.no_requests", "You have no spar requests");
+    public static final Text SPAR_NO_REQUEST_FROM = t("spar.no_request_from", "No spar request from %s");
+    public static final Text SPAR_CHOOSE = t("spar.choose", "You have several spar requests, name a player: %s");
+    public static final Text SPAR_DECLINED = t("spar.declined", "%s declined your spar request");
+    public static final Text SPAR_DECLINED_OWN = t("spar.declined_own", "Spar request from %s declined");
+    public static final Text SPAR_REQUEST_GONE = t("spar.request_gone", "Your spar request to %s is no longer active");
+    public static final Text SPAR_STARTED = t("spar.started",
+            "Spar with %s started for %s min: 1v1 fights between you are analysed but not rated");
+    public static final Text SPAR_OVER = t("spar.over", "Spar with %s is over: new fights between you are rated again");
+    public static final Text SPAR_BROKEN = t("spar.broken", "No longer a spar, %s joined: this fight is rated");
+    public static final Text SPAR_NONE = t("spar.none", "No active spar. Ask a player with /pvp spar <player>");
+    public static final Text SPAR_STATUS = t("spar.status", "Spar");
+    public static final Text SPAR_STATUS_ACTIVE = t("spar.status_active", "with %s, %s left");
+    public static final Text SPAR_STATUS_WAITING = t("spar.status_waiting", "waiting for an answer from %s");
+    public static final Text SPAR_HEADER = t("spar.header", "SPAR (not rated): vs %s, %s s");
+    public static final Text SPAR_SKILL = t("spar.skill", "Skill for this fight");
+    public static final Text SPAR_SKILL_VALUE = t("spar.skill_value", "%s / 1000 (%s level)");
+    public static final Text SPAR_SKILL_SHORT = t("spar.skill_short",
+            "%s / 1000 (%s level), but the fight was too short or one-sided to judge");
 
     // ---- /pvp losses, dossier, config ----
     public static final Text LOSSES_HEADER = t("losses.header", "Losses: %s, last %s");

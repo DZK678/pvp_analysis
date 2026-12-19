@@ -1,6 +1,7 @@
 package dev.pvpanalysis.mc;
 
 import dev.pvpanalysis.Constants;
+import dev.pvpanalysis.core.Notifier;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.model.ArmorPiece;
 import dev.pvpanalysis.core.model.DamageKind;
@@ -11,13 +12,13 @@ import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.Meal;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.model.WeaponKind;
+import dev.pvpanalysis.core.review.FightBreakdown;
+import dev.pvpanalysis.core.review.SparReport;
 import dev.pvpanalysis.core.technique.SpearMatcher;
 import dev.pvpanalysis.core.technique.TechniqueDetector;
 import dev.pvpanalysis.core.text.Msg;
-import dev.pvpanalysis.core.text.Texts;
 import dev.pvpanalysis.mixin.PlayerListInvoker;
 import dev.pvpanalysis.mixin.ServerCommonPacketListenerImplAccessor;
-import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
@@ -126,7 +127,7 @@ public final class CombatHooks {
         try {
             core = new PvpAnalysis(s.getServerDirectory().resolve("config").resolve(Constants.MOD_ID + ".json"),
                     s.getServerDirectory().resolve(Constants.MOD_ID), System::currentTimeMillis,
-                    CombatHooks::snapshot, CombatHooks::killLogger, CombatHooks::notifyPlayer);
+                    CombatHooks::snapshot, CombatHooks::killLogger, NOTIFIER);
         } catch (Exception e) {
             core = null;
             Constants.LOG.error("PvP Analysis is disabled: data directory is not usable", e);
@@ -176,6 +177,7 @@ public final class CombatHooks {
             positions.remove(id);
             velocities.remove(id);
         });
+        guard(() -> core.spars.onQuit(player.getUUID()));
     }
 
     public static void playerJoined(ServerPlayer player) {
@@ -606,11 +608,28 @@ public final class CombatHooks {
         return p == null ? new PlayerSnapshot(id.toString(), List.of()) : ItemConverter.snapshot(p);
     }
 
-    private static void notifyPlayer(UUID id, Msg text) {
-        ServerPlayer p = server.getPlayerList().getPlayer(id);
-        if (p != null) {
-            p.sendSystemMessage(Chat.of(Texts.NOTIFY_PREFIX.of()).withStyle(ChatFormatting.GRAY)
-                    .append(Component.literal(" ")).append(Chat.of(text).withStyle(ChatFormatting.WHITE)));
+    /** Chat to online players; everything sent to someone else is dropped. */
+    private static final Notifier NOTIFIER = new Notifier() {
+        @Override
+        public void message(UUID to, Msg text) {
+            send(to, Chat.notification(text));
         }
-    }
+
+        @Override
+        public void sparInvite(UUID to, String from) {
+            send(to, Chat.sparInvite(from));
+        }
+
+        @Override
+        public void sparReport(UUID to, SparReport report) {
+            send(to, Chat.header(report.header()));
+            for (FightBreakdown.Line l : report.lines()) send(to, Chat.line(l.label(), l.value()));
+            for (Msg tip : report.advice()) send(to, Chat.tip(tip));
+        }
+
+        private void send(UUID to, Component text) {
+            ServerPlayer p = server.getPlayerList().getPlayer(to);
+            if (p != null) p.sendSystemMessage(text);
+        }
+    };
 }

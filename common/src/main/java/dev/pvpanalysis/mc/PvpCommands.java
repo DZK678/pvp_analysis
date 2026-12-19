@@ -7,38 +7,43 @@ import com.mojang.brigadier.context.CommandContext;
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.cost.LossReport;
-import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
+import dev.pvpanalysis.core.review.FightBreakdown;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
+import dev.pvpanalysis.core.spar.SparManager;
+import dev.pvpanalysis.core.text.Format;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.core.text.Texts;
 import dev.pvpanalysis.mc.menu.DossierMenus;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
+import static dev.pvpanalysis.core.text.Format.counts;
+import static dev.pvpanalysis.core.text.Format.num;
+import static dev.pvpanalysis.core.text.Format.pct;
+import static dev.pvpanalysis.core.text.Format.signed;
+import static dev.pvpanalysis.core.text.Format.techniques;
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
@@ -83,6 +88,21 @@ public final class PvpCommands {
                                 .executes(c -> PERIOD.matcher(word(c, "player")).matches()
                                         ? losses(c, null, word(c, "player")) : losses(c, word(c, "player"), "7d"))
                                 .then(periodArg().executes(c -> losses(c, word(c, "player"), word(c, "period"))))))
+                .then(literal("spar")
+                        .executes(c -> spar(c, PvpCommands::sparStatus))
+                        .then(literal("accept")
+                                .executes(c -> spar(c, p -> core().spars.accept(p.getUUID(), null)))
+                                .then(requesterArg().executes(c -> spar(c,
+                                        p -> core().spars.accept(p.getUUID(), word(c, "player"))))))
+                        .then(literal("decline")
+                                .executes(c -> spar(c, p -> core().spars.decline(p.getUUID(), null)))
+                                .then(requesterArg().executes(c -> spar(c,
+                                        p -> core().spars.decline(p.getUUID(), word(c, "player"))))))
+                        .then(literal("off").executes(c -> spar(c, p -> core().spars.off(p.getUUID()))))
+                        .then(argument("player", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                        c.getSource().getOnlinePlayerNames(), b))
+                                .executes(c -> spar(c, p -> sparRequest(p, word(c, "player"))))))
                 .then(literal("dossier").requires(s -> s.hasPermission(OP_LEVEL))
                         .then(playerArg()
                                 .executes(c -> dossier(c, "30d"))
@@ -184,10 +204,7 @@ public final class PvpCommands {
     private static void menuButton(CommandSourceStack s, PlayerProfile p) {
         if (s.getPlayer() == null) return;
         String command = "/pvp menu " + p.name;
-        s.sendSuccess(() -> Chat.of(Texts.OPEN_MENU.of()).withStyle(style -> style
-                .withColor(ChatFormatting.GREEN).withUnderlined(true)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(command)))), false);
+        s.sendSuccess(() -> Chat.button(Texts.OPEN_MENU.of(), command, ChatFormatting.GREEN), false);
     }
 
     private static int top(CommandContext<CommandSourceStack> c, boolean byElo) {
@@ -220,7 +237,7 @@ public final class PvpCommands {
         line(s, Texts.PROGRESS.of(), r.nextTier == null ? Texts.PROGRESS_MAX.of()
                 : Texts.PROGRESS_NEXT.of(num(r.pointsToNextTier), r.nextTier.name()));
         if (!r.strengths.isEmpty()) {
-            line(s, Texts.STRENGTHS.of(), Texts.join(r.strengths.stream().map(PvpCommands::labelled).toList()));
+            line(s, Texts.STRENGTHS.of(), Texts.join(r.strengths.stream().map(PlayerReviewAnalyzer::labelled).toList()));
         }
         for (PlayerReview.MetricResult m : r.weaknesses) {
             s.sendSuccess(() -> Component.literal("✗ ").withStyle(ChatFormatting.RED)
@@ -231,17 +248,55 @@ public final class PvpCommands {
                             .withStyle(ChatFormatting.WHITE)), false);
         }
         for (Msg tip : r.advice) {
-            s.sendSuccess(() -> Component.literal("» ").withStyle(ChatFormatting.AQUA)
-                    .append(Chat.of(tip).withStyle(ChatFormatting.GRAY)), false);
+            s.sendSuccess(() -> Chat.tip(tip), false);
         }
         menuButton(s, p);
         return 1;
     }
 
-    /** "Damage ratio 80%": a translated metric label and its value. */
-    private static Msg labelled(PlayerReview.MetricResult m) {
-        return Texts.LABELLED.of(Texts.metric(m.metric, m.label).of(),
-                PlayerReviewAnalyzer.format(m.value, m.unit));
+    // ---- spar ----
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> requesterArg() {
+        return argument("player", StringArgumentType.word()).suggests((c, b) -> {
+            ServerPlayer self = c.getSource().getPlayer();
+            return SharedSuggestionProvider.suggest(core() == null || self == null ? List.of()
+                    : core().spars.incoming(self.getUUID()).stream().map(SparManager.Invite::fromName).toList(), b);
+        });
+    }
+
+    /** @param action returns an error, or null when the players have already been told */
+    private static int spar(CommandContext<CommandSourceStack> c, Function<ServerPlayer, Msg> action) {
+        ServerPlayer self = c.getSource().getPlayer();
+        if (self == null) return fail(c.getSource(), Texts.SPAR_PLAYERS_ONLY.of());
+        Msg error = action.apply(self);
+        return error == null ? 1 : fail(c.getSource(), error);
+    }
+
+    private static Msg sparRequest(ServerPlayer self, String name) {
+        ServerPlayer other = self.server.getPlayerList().getPlayerByName(name);
+        if (other == null) return Texts.SPAR_OFFLINE.of(name);
+        return core().spars.request(self.getUUID(), self.getScoreboardName(), other.getUUID(),
+                other.getScoreboardName());
+    }
+
+    private static Msg sparStatus(ServerPlayer self) {
+        SparManager spars = core().spars;
+        if (!core().config.get().sparEnabled) return Texts.SPAR_DISABLED.of();
+        UUID id = self.getUUID();
+        SparManager.Spar active = spars.current(id);
+        if (active != null) {
+            self.sendSystemMessage(Chat.line(Texts.SPAR_STATUS.of(), Texts.SPAR_STATUS_ACTIVE.of(
+                    active.partnerName(id), Format.clock(spars.secondsLeft(active)))));
+            return null;
+        }
+        List<SparManager.Invite> incoming = spars.incoming(id);
+        List<SparManager.Invite> outgoing = spars.outgoing(id);
+        for (SparManager.Invite i : incoming) self.sendSystemMessage(Chat.sparInvite(i.fromName()));
+        for (SparManager.Invite i : outgoing) {
+            self.sendSystemMessage(Chat.line(Texts.SPAR_STATUS.of(), Texts.SPAR_STATUS_WAITING.of(i.toName())));
+        }
+        if (incoming.isEmpty() && outgoing.isEmpty()) self.sendSystemMessage(Chat.of(Texts.SPAR_NONE.of()));
+        return null;
     }
 
     // ---- history based ----
@@ -254,37 +309,12 @@ public final class PvpCommands {
             }
             FightRecord.Participant p = f.participant(profile.uuid);
             header(s, Texts.LAST_HEADER.of(p.name, f.type, num(f.durationSeconds)));
-            line(s, Texts.OPPONENTS.of(), lit(f.participants.stream().filter(o -> o != p).map(o -> o.name)
-                    .collect(Collectors.joining(", "))));
-            Msg result = switch (p.outcome) {
-                case WIN -> Texts.WIN.of();
-                case LOSS -> !p.combatLogged ? Texts.LOSS.of()
-                        : p.disconnectReason == DisconnectReason.TIMEOUT ? Texts.LOSS_TIMEOUT.of() : Texts.LOSS_QUIT.of();
-                case DRAW -> Texts.DRAW.of();
-            };
+            line(s, Texts.OPPONENTS.of(), lit(FightBreakdown.opponents(f, p)));
+            Msg result = FightBreakdown.result(p);
             if (!f.valid) result = Texts.NOT_COUNTED.of(result);
             else if (p.repeatOpponent) result = Texts.REPEAT_OPPONENT.of(result);
             line(s, Texts.RESULT.of(), result);
-            line(s, Texts.DAMAGE.of(), Texts.DAMAGE_VALUE.of(num(p.damageDealt), num(p.damageTaken)));
-            line(s, Texts.HITS.of(), p.rangedShots > 0
-                    ? Texts.HITS_VALUE_RANGED.of(p.meleeHits, pct(p.critRate), p.maxCombo, p.shieldsDisabled,
-                    pct(p.rangedAccuracy))
-                    : Texts.HITS_VALUE.of(p.meleeHits, pct(p.critRate), p.maxCombo, p.shieldsDisabled));
-            if (p.avgAttackCharge != null) line(s, Texts.ATTACK_CHARGE.of(), Texts.ON_AVERAGE.of(pct(p.avgAttackCharge)));
-            if (p.shieldBlocks > 0 || p.meleeHitsTaken > 0) {
-                line(s, Texts.DEFENSE.of(), Texts.DEFENSE_VALUE.of(p.shieldBlocks, p.shieldParries, p.jumpResets,
-                        p.meleeHitsTaken));
-            }
-            if (!p.techniques.isEmpty()) line(s, Texts.TECHNIQUES.of(), techniques(p.techniques));
-            line(s, Texts.TOTEMS.of(), p.avgRetotemTicks == null
-                    ? Texts.TOTEMS_VALUE.of(p.totemsPopped, num(p.consumedValue))
-                    : Texts.TOTEMS_VALUE_RETOTEM.of(p.totemsPopped, num(p.consumedValue), num(p.avgRetotemTicks)));
-            if (p.healsUsed + p.enemyHeals > 0) {
-                line(s, Texts.HEALS.of(), Texts.HEALS_VALUE.of(p.healsUsed, p.wastedHeals, p.enemyHeals));
-            }
-            if (!p.consumables.isEmpty()) line(s, Texts.CONSUMABLES.of(), lit(counts(p.consumables)));
-            line(s, Texts.ARMOR_WEAR.of(), Texts.ARMOR_WEAR_VALUE.of(p.armorWear, p.armorWearDealt, p.xpBottlesUsed));
-            line(s, Texts.LOST_LOOT.of(), lit(num(p.lostLootValue)));
+            for (FightBreakdown.Line l : FightBreakdown.metrics(p)) line(s, l.label(), l.value());
             line(s, Texts.ELO_SKILL.of(), lit(signed(p.eloAfter - p.eloBefore) + " / " + signed(p.skillAfter - p.skillBefore)));
         });
     }
@@ -379,13 +409,11 @@ public final class PvpCommands {
     // ---- formatting ----
 
     private static void header(CommandSourceStack s, Msg text) {
-        s.sendSuccess(() -> Component.literal("— ").append(Chat.of(text)).append(" —").withStyle(ChatFormatting.GOLD),
-                false);
+        s.sendSuccess(() -> Chat.header(text), false);
     }
 
     private static void line(CommandSourceStack s, Msg label, Msg value) {
-        s.sendSuccess(() -> Chat.of(label).append(": ").withStyle(ChatFormatting.GRAY)
-                .append(Chat.of(value).withStyle(ChatFormatting.WHITE)), false);
+        s.sendSuccess(() -> Chat.line(label, value), false);
     }
 
     private static int fail(CommandSourceStack s, Msg text) {
@@ -399,32 +427,5 @@ public final class PvpCommands {
 
     private static double avg(List<FightSample> samples, ToDoubleFunction<FightSample> f) {
         return samples.stream().mapToDouble(f).average().orElse(0);
-    }
-
-    private static Stream<Map.Entry<String, Integer>> mostFrequent(Map<String, Integer> map) {
-        return map.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder()))
-                .limit(12);
-    }
-
-    private static Msg techniques(Map<String, Integer> map) {
-        return Texts.join(mostFrequent(map).map(e -> Texts.TECHNIQUE_COUNT.of(Texts.technique(e.getKey()), e.getValue()))
-                .toList());
-    }
-
-    private static String counts(Map<String, Integer> map) {
-        return mostFrequent(map).map(e -> e.getKey().replace("minecraft:", "") + " ×" + e.getValue())
-                .collect(Collectors.joining(", "));
-    }
-
-    private static String num(double v) {
-        return String.format(Locale.ROOT, v == Math.rint(v) ? "%.0f" : "%.1f", v);
-    }
-
-    private static String signed(double v) {
-        return String.format(Locale.ROOT, "%+.1f", v);
-    }
-
-    private static String pct(double v) {
-        return Math.round(v * 100) + "%";
     }
 }
