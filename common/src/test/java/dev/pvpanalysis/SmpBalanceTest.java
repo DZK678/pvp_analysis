@@ -130,6 +130,8 @@ class SmpBalanceTest {
         ParticipantState p = state();
         p.meleeHits = 10;
         p.crits = 6;
+        p.axeInKit = true;
+        p.maceDamage = 10;
         p.techniques.put(dev.pvpanalysis.core.technique.Technique.STUN_SLAM, 2);
         assertNull(SkillCalculator.shieldPlay(p));
         double earned = 0.75 * 0.5 + 0.75 * 0.3;
@@ -141,6 +143,7 @@ class SmpBalanceTest {
 
     @Test
     void blocksAreCountedForTheAttackerEvenBeforeTheFight() {
+        arena.gear.put(A, List.of(Arena.AXE));
         arena.sessions.onShieldHit(A, B, false, WeaponKind.SWORD);
         arena.run(5).hit(A, B, 4);
         assertEquals(1, fighter(A).hitsBlocked);

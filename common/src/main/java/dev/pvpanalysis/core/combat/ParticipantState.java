@@ -1,9 +1,11 @@
 package dev.pvpanalysis.core.combat;
 
+import dev.pvpanalysis.core.model.DebuffThrow;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.DisconnectStatus;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
+import dev.pvpanalysis.core.model.WeaponKind;
 import dev.pvpanalysis.core.technique.Technique;
 
 import java.util.ArrayList;
@@ -31,6 +33,9 @@ public final class ParticipantState {
     public final UUID uuid;
     public final String name;
     public final List<ItemInfo> gear;
+    /** Seen in the hotbar or the offhand at any moment of the fight. */
+    public boolean shieldInKit;
+    public boolean axeInKit;
     public boolean initiator;
     public Status status = Status.ACTIVE;
     public long lastHitTick;
@@ -94,10 +99,14 @@ public final class ParticipantState {
     public int shieldParries;
 
     public int totemsPopped;
-    /** Tick of the last totem pop not yet followed by a new totem in the offhand. */
+    /** Tick of the last pop with a spare totem in the inventory and none taken in hand yet. */
     long totemPopTick = NO_POP;
     public int retotems;
     public long retotemTicks;
+    /** Deaths soon after a pop with a spare totem left in the inventory. */
+    public int failedRetotems;
+    /** Harmful splash and lingering potions thrown in this fight. */
+    public final List<DebuffThrow> debuffs = new ArrayList<>();
     /** Golden apples eaten and instant health taken. */
     public int heals;
     /** Heals that gave nothing: see {@link dev.pvpanalysis.core.model.Meal#isWasted}; instant health near full health. */
@@ -115,6 +124,14 @@ public final class ParticipantState {
         this.uuid = uuid;
         this.name = snapshot.name();
         this.gear = snapshot.gear();
+        for (ItemInfo i : gear) {
+            seeKit(i.id().endsWith("shield"), i.weaponKind() == WeaponKind.AXE);
+        }
+    }
+
+    void seeKit(boolean shield, boolean axe) {
+        shieldInKit |= shield;
+        axeInKit |= axe;
     }
 
     public void addTechniques(Collection<Technique> found) {
@@ -128,6 +145,7 @@ public final class ParticipantState {
     /** Folds in counters of the same player from a session being merged into this one. */
     void absorb(ParticipantState o) {
         initiator |= o.initiator;
+        seeKit(o.shieldInKit, o.axeInKit);
         notAfk |= o.notAfk;
         combatLogged |= o.combatLogged;
         defeats += o.defeats;
@@ -177,6 +195,8 @@ public final class ParticipantState {
         totemPopTick = Math.max(totemPopTick, o.totemPopTick);
         retotems += o.retotems;
         retotemTicks += o.retotemTicks;
+        failedRetotems += o.failedRetotems;
+        debuffs.addAll(o.debuffs);
         heals += o.heals;
         wastedHeals += o.wastedHeals;
         enemyHeals += o.enemyHeals;

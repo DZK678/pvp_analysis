@@ -60,7 +60,7 @@ class FightTest {
     @Test
     void poppedTotemMakesFightValid() {
         arena.run(1).active(B).hit(A, B, 5).run(60).hit(A, B, 5);
-        arena.sessions.onTotemPop(B, A);
+        arena.sessions.onTotemPop(B, A, true);
         arena.run(502);
         assertTrue(arena.last().valid);
         assertEquals(1, arena.last(B).totemsPopped);

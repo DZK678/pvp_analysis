@@ -32,6 +32,14 @@ public final class FightSample {
     public int chargedHits;
     public Double avgRetotemTicks;
     public int retotems;
+    public int failedRetotems;
+    /** A shield was in the hotbar or the offhand; null in fights recorded before it was tracked. */
+    public Boolean shieldInKit;
+    /** Mean score of the harmful potions thrown, 0..1; null when none was. */
+    public Double debuffQuality;
+    public int debuffsThrown;
+    public int debuffMisses;
+    public int selfDebuffs;
     /** Defense (parries, jump-resets, blocked smashes) and heal efficiency, 0..1; null when not measured. */
     public Double defense;
     public Double healEfficiency;

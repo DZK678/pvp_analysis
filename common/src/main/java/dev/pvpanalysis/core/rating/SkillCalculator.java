@@ -2,6 +2,7 @@ package dev.pvpanalysis.core.rating;
 
 import dev.pvpanalysis.core.combat.ParticipantState;
 import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.model.DebuffThrow;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.core.technique.Technique;
@@ -20,10 +21,12 @@ public final class SkillCalculator {
         return total <= 0 ? 0.5 : dealt / total;
     }
 
-    // Mechanics parts. Style and techniques always count; the optional ones join the average only when the fight
-    // measured them, so a fight without that data scores exactly as before they existed.
+    // Mechanics parts. Only style always counts; the others join the average when the fight gave a reason to judge
+    // them, and otherwise leave their weight to the rest.
     static final double STYLE = 0.50;
     static final double TECHNIQUES = 0.30;
+    /** Part of the Techniques share that goes to thrown debuffs, when there were any. */
+    static final double DEBUFFS = 0.10;
     static final double SHIELD_PLAY = 0.20;
     /** Share of the stronger of the two styles (crits, combos); the rest rewards mastering both. */
     static final double DOMINANT_STYLE = 0.75;
@@ -41,12 +44,8 @@ public final class SkillCalculator {
     static final double HEAL_WASTE_PENALTY = 0.3;
 
     public static double mechanics(ParticipantState p) {
-        double techniques = 0;
-        for (Map.Entry<Technique, Integer> e : p.techniques.entrySet()) techniques += e.getKey().weight * e.getValue();
-        techniques = clamp(techniques / 4.0);
-
-        double score = styleScore(critScore(p), comboScore(p)) * STYLE + techniques * TECHNIQUES;
-        double weight = STYLE + TECHNIQUES;
+        double score = styleScore(critScore(p), comboScore(p)) * STYLE;
+        double weight = STYLE;
         Double shield = shieldPlay(p);
         if (shield != null) {
             score += shield * SHIELD_PLAY;
@@ -62,10 +61,24 @@ public final class SkillCalculator {
             score += defense * DEFENSE;
             weight += DEFENSE;
         }
-        Double retotem = avgRetotemTicks(p);
+        Double retotem = judgedRetotemTicks(p);
         if (retotem != null) {
             score += retotemScore(retotem) * RETOTEM;
             weight += RETOTEM;
+        }
+        double techniquesWeight = TECHNIQUES;
+        Double debuffs = debuffQuality(p);
+        if (debuffs != null) {
+            score += debuffs * DEBUFFS;
+            weight += DEBUFFS;
+            techniquesWeight -= DEBUFFS;
+        }
+        // A mace or a spear that hit someone is judged by its techniques. Without them techniques are a bonus: they
+        // never cost a sword or axe fighter anything
+        double techniques = techniqueScore(p);
+        if (usedSpecialWeapon(p) || techniques > score / weight) {
+            score += techniques * techniquesWeight;
+            weight += techniquesWeight;
         }
         score /= weight;
 
@@ -76,6 +89,28 @@ public final class SkillCalculator {
             score = score * (1 - rangedPart) + (0.6 * rangedAccuracy(p) + 0.4 * score) * rangedPart;
         }
         return clamp(score);
+    }
+
+    static double techniqueScore(ParticipantState p) {
+        double sum = 0;
+        for (Map.Entry<Technique, Integer> e : p.techniques.entrySet()) sum += e.getKey().weight * e.getValue();
+        return clamp(sum / 4.0);
+    }
+
+    /** Actual hits, not the hotbar: on an SMP a mace or a spear is often carried as a spare or to travel. */
+    static boolean usedSpecialWeapon(ParticipantState p) {
+        return p.maceDamage > 0 || p.spearHits > 0;
+    }
+
+    /** Mean score of the harmful potions thrown; null when none was. */
+    public static Double debuffQuality(ParticipantState p) {
+        return p.debuffs.isEmpty() ? null
+                : p.debuffs.stream().mapToDouble(DebuffThrow::score).average().orElseThrow();
+    }
+
+    /** A block proves the shield even if it was gone before the fight started. */
+    public static boolean hadShield(ParticipantState p) {
+        return p.shieldInKit || p.shieldBlocks > 0;
     }
 
     /** Mean attack charge (0..1) of melee hits; null when no swing was measured. */
@@ -100,7 +135,8 @@ public final class SkillCalculator {
 
     /**
      * Defensive play: parry rate and jump-resets (half of all hits taken is already perfect), plus a bonus per
-     * blocked mace smash. Null when there was nothing to defend against.
+     * blocked mace smash. Parries are judged only on actual blocks, so fighting without a shield, or with one left
+     * in the hotbar for a totem, costs nothing. Null when there was nothing to defend against.
      */
     public static Double defense(ParticipantState p) {
         int maceBlocks = p.count(Technique.MACE_BLOCK);
@@ -120,9 +156,20 @@ public final class SkillCalculator {
         return clamp((parts == 0 ? 0 : sum / parts) + 0.25 * maceBlocks);
     }
 
-    /** Mean ticks from a totem pop to the next totem in the offhand; null without re-totems. */
+    /** Mean ticks from a totem pop to the spare totem in hand; null without re-totems. */
     public static Double avgRetotemTicks(ParticipantState p) {
         return p.retotems == 0 ? null : (double) p.retotemTicks / p.retotems;
+    }
+
+    static Double judgedRetotemTicks(ParticipantState p) {
+        return judgedRetotemTicks(avgRetotemTicks(p), p.retotems, p.failedRetotems);
+    }
+
+    /** Re-totem ticks for scoring, where a failed one counts as the slow mark (score 0); null with neither. */
+    public static Double judgedRetotemTicks(Double avgTicks, int retotems, int failed) {
+        if (avgTicks == null) return failed == 0 ? null : RETOTEM_SLOW_TICKS;
+        int done = Math.max(1, retotems);
+        return (avgTicks * done + RETOTEM_SLOW_TICKS * failed) / (done + failed);
     }
 
     public static double retotemScore(double avgTicks) {
@@ -184,10 +231,11 @@ public final class SkillCalculator {
 
     /**
      * Breaking a shield is worth 0.25, hitting the opponent before it is back another 0.5. Null when no opponent
-     * blocked with a shield: there was nothing to break.
+     * blocked with a shield, or when this player had no axe to break it with. An actual break proves that there was
+     * something to break it with, whatever the weapon.
      */
     public static Double shieldPlay(ParticipantState p) {
-        if (p.hitsBlocked == 0 && p.shieldsDisabled == 0) return null;
+        if (p.shieldsDisabled == 0 && (p.hitsBlocked == 0 || !p.axeInKit)) return null;
         return clamp(0.25 * p.shieldsDisabled + 0.5 * p.punishedBreaks);
     }
 

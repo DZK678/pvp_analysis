@@ -98,11 +98,13 @@ List values are written comma-separated; `[]` empties a list.
 - **No death** means a draw: Skill Score is updated, Elo is not.
 - **Combat logging** is an Elo loss, unless the player was AFK or had no opponent left in the fight. The quitter's Skill Score stays the same unless `killOnCombatLog` is on.
 - **Repeat opponents** on cooldown don't affect Elo, and the fight has a weight of 0.25 in Skill Score.
-- **Mechanics** is made of fighting style (50%), techniques (30%) and shield play (20%). Shield play counts only if an opponent blocked one of your hits with a shield; otherwise its weight goes to the other parts. Attack charge, defense and re-totem speed also join only in fights where they were measured: attack charge (15%: none at 50% charge or less, full from 90%), defense (10%: parry rate and jump-resets, where resetting half of the hits taken is already perfect, plus a bonus per blocked mace smash) and re-totem speed (10%: full at 4 ticks or less, none from 40).
+- **Mechanics** is made of fighting style (50%), techniques (up to 30%) and shield play (20%). Only style always counts. A part the fight gave no reason to judge is left out, and its weight goes to the others. Attack charge, defense and re-totem speed join only in fights where they were measured: attack charge (15%: none at 50% charge or less, full from 90%), defense (10%: parry rate and jump-resets, where resetting half of the hits taken is already perfect, plus a bonus per blocked mace smash) and re-totem speed (10%: full at 4 ticks or less, none from 40, and a failed re-totem counts as 40).
+  - **Techniques** are the weighted sum of techniques / 4, up to 1. They are judged only if you hit someone with a mace or a spear; carrying one is not enough. In any other fight they count only when they raise the score, so a plain sword or axe fight loses nothing.
+  - **Debuffs:** if you threw harmful potions, 10 of the 30 points of Techniques go to their quality. See [Debuff potions](#debuff-potions).
   - **Fighting style** is `0.75 * max(crit, combo) + 0.25 * min(crit, combo)`. A sprint hit can't be a crit, so one strong style is enough for most tiers, and mastering both is needed for a full score.
   - **Crit score** is `1 - (1 - rate / 0.6)²`: 25% crits give 0.66, 30% give 0.75, 60% give 1. Each crit on a freshly broken shield adds 0.1, up to 0.2.
   - **Combo score** uses the same curve on the share of melee hits that belong to combos (3 or more in a row), but is never above the longest streak's score, `(streak - 1) / 5`. Sprint hits add up to 0.2.
-  - **Shield play** is 0.25 per broken shield plus 0.5 if an axe break was followed by a melee hit within `shieldPunishTicks`, up to 1.
+  - **Shield play** counts only if an opponent blocked one of your hits and you had an axe in the hotbar or offhand during the fight (or broke the shield with anything else). It is 0.25 per broken shield plus 0.5 if an axe break was followed by a melee hit within `shieldPunishTicks`, up to 1.
 - **Damage Ratio** is dealt / (dealt + taken). In long fights it's blended with the same ratio for armor durability: the share grows from 0% at 100 points of total wear to 30% at 400. Wear is added up hit by hit, so Mending and XP bottles don't hide it. It's skipped if either side took hits without losing durability, such as a player with no armor.
 - **Fight weight** depends on how much of a fight it was: `0.35 + 0.65 * (half by duration up to 30 s + half by hits exchanged up to 16)`. A quickdrop still moves Elo in full.
 - **Consistency** (wins and survival) is left out of Skill Score until the window holds 5 fights that aren't repeats.
@@ -130,12 +132,12 @@ Change them with `/pvp config tierThresholds.HT3 720`. They must increase from `
 | `damage_ratio` | Dealt / (dealt + taken), with armor wear in long fights | Same as value |
 | `attack_charge` | Mean attack charge | 0 at 50% charge, 1 at 90% |
 | `mechanics` | The Mechanics part of Skill Score | Same as value |
-| `defense` | Parries, jump-resets and blocked mace smashes | Same as value |
-| `retotem` | Mean re-totem ticks | 1 at 4 ticks, 0 at 40 |
+| `defense` | Parries (only if you blocked), jump-resets and blocked mace smashes | Same as value |
+| `retotem` | Mean re-totem ticks, with a failed one counted as 40 | 1 at 4 ticks, 0 at 40 |
 | `heal_efficiency` | Useful heals / all heals | Same as value |
 | `consistency` | Win part (60%) plus survival part (40%), from 5 fights | Same as value |
 
-Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness.
+Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness. Players with no shield in any known fight are not told to use one. If at least 40% of 3 or more debuff potions missed or also hit the thrower, there is a tip for that too.
 
 ## Dossier menu
 
@@ -172,6 +174,25 @@ Techniques appear under `techniques` in the fight record, counted per fight. The
 | `crystal_burst`, `anchor_burst`, `cart_burst` | Damage from an end crystal, respawn anchor or TNT minecart | |
 | `combo` | Three hits in a row without being hit back | |
 
+### Re-totems
+
+What counts depends on the inventory at the moment of the pop. A totem already in the other hand leaves nothing to do.
+
+| Situation | Result |
+|---|---|
+| No spare totem anywhere in the inventory, even if one is picked up later | Not judged |
+| The spare is in either hand within `techniques.retotemWindowTicks` (60) | Timed |
+| The spare is taken later, or not at all, and the player lives | Not judged: a shield or a heal came first |
+| The player dies within `techniques.retotemFailTicks` (100) without having taken the spare | Failed re-totem, counted as 40 ticks. The void and `/kill` don't count |
+
+### Debuff potions
+
+Splash and lingering potions with a harmful effect are scored when they are thrown during a fight. Turtle Master (Slowness together with Resistance) is ignored. Each throw gets `opponent * (1 - self / opponent)`, from 0 to 1, where the two values are the shares of the effect each player got:
+
+- **Splash:** the splash density, 1 for a direct hit down to 0 at 4 blocks. Vanilla scales both duration and instant damage by it. With several opponents, the strongest one counts.
+- **Lingering:** how many times the cloud applied its effects. A clean touch is a full score.
+- A miss, or a potion that only hit the thrower, is 0. A splash that only reached players outside the fight is not counted.
+
 Notes:
 
 - A shield block just before the first damage of a fight still counts for that fight.
@@ -186,7 +207,9 @@ Per-fight metrics in the fight record. A value that couldn't be measured in that
 | `avg_attack_charge` | Mean attack cooldown, from 0 to 1, at the start of each melee swing that dealt damage |
 | `shield_blocks`, `shield_parries`, `shield_parry_rate` | Hits stopped by the player's shield, and how many were parries |
 | `melee_hits_taken`, `jump_resets`, `jump_reset_rate` | Melee hits received and how many were jump-reset |
-| `retotems`, `avg_retotem_ticks` | Totems put back into the offhand after a pop (within 10 seconds), and the mean ticks it took |
+| `retotems`, `avg_retotem_ticks`, `failed_retotems` | Spare totems taken in hand in time after a pop, the mean ticks it took, and the failed ones. See [Re-totems](#re-totems) |
+| `shield_in_kit`, `axe_in_kit` | Whether a shield or an axe was in the hotbar or offhand at any moment of the fight |
+| `debuffs_thrown`, `debuff_misses`, `self_debuffs`, `debuff_quality` | Harmful potions thrown, those that reached nobody, those that reached the thrower, and their mean score from 0 to 1 |
 | `heals_used`, `wasted_heals`, `enemy_heals`, `heal_efficiency` | Golden apples and instant health used, the wasted ones, and opponents healed with your potions |
 | `crit_score`, `combo_score`, `sprint_hits`, `punished_breaks` | The two style scores, sprint knockback hits, and axe shield breaks followed by a hit |
 | `armor_wear`, `armor_wear_dealt`, `xp_bottles_used` | Armor durability lost to and taken from opponents, and XP bottles thrown |

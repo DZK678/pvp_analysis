@@ -16,6 +16,7 @@ import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
@@ -35,9 +36,14 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.ThrownEnderpearl;
+import net.minecraft.world.entity.projectile.ThrownPotion;
 import net.minecraft.world.entity.vehicle.MinecartTNT;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -429,6 +435,7 @@ public final class PvpScenarios {
         a.getInventory().setItem(1, new ItemStack(Items.GOLDEN_APPLE));
         a.getInventory().setItem(2, new ItemStack(Items.TNT_MINECART));
         b.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        b.getInventory().setItem(20, new ItemStack(Items.TOTEM_OF_UNDYING)); // the spare, not even in the hotbar
         BlockPos rail = h.absolutePos(new BlockPos(6, 2, 6));
 
         h.runAtTickTime(READY, () -> {
@@ -439,7 +446,7 @@ public final class PvpScenarios {
             a.attack(b);
             h.assertTrue(b.isAlive() && b.getOffhandItem().isEmpty(), "totem should have popped");
         });
-        h.runAtTickTime(READY + 5, () -> b.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING)));
+        h.runAtTickTime(READY + 5, () -> b.setItemSlot(EquipmentSlot.OFFHAND, b.getInventory().removeItemNoUpdate(20)));
         h.runAtTickTime(READY + 6, () -> {
             select(a, 1);
             a.startUsingItem(InteractionHand.MAIN_HAND); // at full health, but it gives absorption
@@ -482,6 +489,72 @@ public final class PvpScenarios {
             quit(b);
             h.succeed();
         });
+    }
+
+    /** Splash and lingering debuffs, the kit seen during the fight, and a death with the spare totem left unused. */
+    public static void debuffsAndKit(GameTestHelper h) {
+        ServerPlayer a = join(h, 1.5, 4.5);
+        ServerPlayer b = join(h, 7.5, 4.5);
+        b.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        b.getInventory().setItem(20, new ItemStack(Items.TOTEM_OF_UNDYING));
+        b.getInventory().setItem(21, new ItemStack(Items.SHIELD)); // in the inventory only: not in the kit
+
+        h.runAtTickTime(READY, () -> {
+            splash(a, b.position(), Items.SPLASH_POTION, Potions.WEAKNESS); // before the fight: not counted
+            b.hurt(a.damageSources().playerAttack(a), 1);
+            a.getInventory().setItem(4, new ItemStack(Items.IRON_AXE));
+        });
+        h.runAtTickTime(READY + 5, () -> {
+            a.getInventory().setItem(4, ItemStack.EMPTY);
+            b.removeAllEffects();
+            splash(a, b.position(), Items.SPLASH_POTION, Potions.SLOWNESS);          // clean hit
+            splash(a, a.position(), Items.SPLASH_POTION, Potions.STRONG_SLOWNESS);   // oneself only
+            splash(a, a.position(), Items.SPLASH_POTION, Potions.TURTLE_MASTER);     // ignored
+            splash(a, b.position(), Items.SPLASH_POTION, Potions.HEALING);           // ignored
+            splash(a, b.position(), Items.LINGERING_POTION, Potions.WEAKNESS);       // touches b a moment later
+        });
+        h.runAtTickTime(READY + 8, () -> {
+            h.assertTrue(b.hasEffect(MobEffects.MOVEMENT_SLOWDOWN), "b should be slowed");
+            h.assertTrue(a.hasEffect(MobEffects.MOVEMENT_SLOWDOWN), "a should be slowed");
+        });
+        h.runAtTickTime(READY + 35, () -> {
+            h.assertTrue(b.hasEffect(MobEffects.WEAKNESS), "the cloud should have touched b");
+            b.invulnerableTime = 0;
+            b.hurt(a.damageSources().playerAttack(a), 100);
+            h.assertTrue(b.isAlive() && b.getOffhandItem().isEmpty(), "totem should have popped");
+        });
+        h.runAtTickTime(READY + 50, () -> {
+            b.invulnerableTime = 0;
+            b.hurt(a.damageSources().playerAttack(a), 100);
+            h.assertTrue(b.isDeadOrDying(), "b should be dead");
+        });
+        h.runAtTickTime(READY + 55, () -> {
+            FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
+            FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
+            equal(h, "debuffs thrown", 3, pa.debuffsThrown);
+            equal(h, "debuff misses", 0, pa.debuffMisses);
+            equal(h, "self debuffs", 1, pa.selfDebuffs);
+            // The splash lands about 0.8 blocks away (density 0.8), the cloud scores 1, the one on oneself 0
+            h.assertTrue(pa.debuffQuality > 0.57 && pa.debuffQuality < 0.63, "(0.8 + 1 + 0) / 3: " + pa.debuffQuality);
+            equal(h, "b threw nothing", null, pb.debuffQuality);
+            equal(h, "axe in kit", true, pa.axeInKit);
+            equal(h, "a shield", false, pa.shieldInKit);
+            equal(h, "b shield", false, pb.shieldInKit);
+            equal(h, "re-totems", 0, pb.retotems);
+            equal(h, "failed re-totems", 1, pb.failedRetotems);
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    /** A potion thrown by a player, about to land at this spot. */
+    private static void splash(ServerPlayer thrower, Vec3 at, Item item, Holder<Potion> potion) {
+        ThrownPotion thrown = new ThrownPotion(thrower.level(), thrower);
+        thrown.setItem(PotionContents.createItemStack(item, potion));
+        thrown.setPos(at.x, at.y + 0.3, at.z + 0.6);
+        thrown.setDeltaMovement(0, -1, 0);
+        thrower.level().addFreshEntity(thrown);
     }
 
     /** The first apple at full health gives absorption; the second finds health, absorption and saturation full. */

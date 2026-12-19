@@ -69,4 +69,9 @@ public final class NeoForgePvpTests {
     public static void knockbackIsNotAJump(GameTestHelper h) {
         PvpScenarios.knockbackIsNotAJump(h);
     }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void debuffsAndKit(GameTestHelper h) {
+        PvpScenarios.debuffsAndKit(h);
+    }
 }
