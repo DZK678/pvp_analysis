@@ -212,17 +212,22 @@ public final class CombatHooks {
             if (attacker == null || attacker == victim || ignored(attacker) || ignored(victim)) return;
             DamageKind kind = kindOf(source);
             ItemStack weapon = source.getWeaponItem();
-            ItemStack held = weapon != null ? weapon : attacker.getMainHandItem();
             // Backports may give spear hits a damage type of their own; thorns also come "directly" from a player
             boolean byHand = kind == DamageKind.MELEE || kind == DamageKind.OTHER
                     && source.getDirectEntity() == attacker && !source.is(DamageTypes.THORNS);
+            // A raised spear deals damage while it is being used, outside Player.attack. It may be in the offhand, and
+            // the damage source only ever names the main hand item
+            boolean spearRaised = byHand && swinging != attacker && attacker.isUsingItem()
+                    && isSpear(attacker.getUseItem());
+            if (spearRaised) weapon = attacker.getUseItem();
+            ItemStack held = weapon != null ? weapon : attacker.getMainHandItem();
             boolean spear = byHand && isSpear(held);
             if (spear) kind = DamageKind.MELEE;
             if (weapon == null) weapon = kind == DamageKind.MELEE ? held : ItemStack.EMPTY;
             double charge = kind == DamageKind.MELEE && swinging == attacker ? swingCharge : Double.NaN;
             if (attacker.isFallFlying()) core.sessions.onGliding(attacker.getUUID());
             core.sessions.onHit(new Hit(attacker.getUUID(), victim.getUUID(), amount, kind,
-                    ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear, charge, spear,
+                    ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear, charge, spear, spearRaised,
                     spear ? reach(attacker, victim) : 0, spear ? closingSpeed(attacker, victim) : 0));
         });
     }

@@ -132,7 +132,12 @@ public final class CombatSessionManager {
                 v.meleeHitsTaken++;
                 a.combo++;
                 a.maxCombo = Math.max(a.maxCombo, a.combo);
-                if (a.combo == 3) a.addTechniques(List.of(Technique.COMBO));
+                if (a.combo == 3) {
+                    a.addTechniques(List.of(Technique.COMBO));
+                    a.comboHits += 3;
+                } else if (a.combo > 3) {
+                    a.comboHits++;
+                }
                 if (!Double.isNaN(hit.attackCharge())) {
                     a.chargeSum += Math.max(0, Math.min(1, hit.attackCharge()));
                     a.chargedHits++;

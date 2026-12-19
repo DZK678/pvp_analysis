@@ -176,4 +176,29 @@ class TierReviewTest {
         assertTrue(d.has("strengths") && d.has("recommendations"));
         assertFalse(DossierBuilder.build(p, List.of(), 7, 0).has("tier"));
     }
+
+    /** Good at everything except Mechanics, with no crits at all. */
+    private PlayerReview reviewWithoutCrits(double comboStyle, int maxCombo) {
+        List<FightSample> fights = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            FightSample s = sample(0.8);
+            s.mechanics = 0.3;
+            s.critRate = 0.05;
+            s.maxCombo = maxCombo;
+            s.style.put("combo", comboStyle);
+            fights.add(s);
+        }
+        return PlayerReviewAnalyzer.analyze(profile(fights), c);
+    }
+
+    @Test
+    void comboFighterIsNotToldToLandCrits() {
+        PlayerReview combo = reviewWithoutCrits(0.8, 5);
+        assertTrue(metrics(combo.weaknesses).contains("mechanics"), "still a weakness, only the tip differs");
+        assertTrue(combo.recommendations.stream().noneMatch(a -> a.contains("crit")), combo.recommendations.toString());
+
+        PlayerReview other = reviewWithoutCrits(0.2, 2);
+        assertTrue(other.recommendations.stream().anyMatch(a -> a.contains("Land more crits")),
+                other.recommendations.toString());
+    }
 }

@@ -183,8 +183,9 @@ public final class TechniqueDetector {
         }
 
         if (hit.spear()) {
-            if (hit.distance() >= t.spearJabMinDistance) found.add(Technique.SPEAR_JAB);
-            if (hit.closingSpeed() >= t.spearChargeMinSpeed) found.add(Technique.SPEAR_CHARGE);
+            if (!hit.spearRaised() && hit.distance() >= t.spearJabMinDistance) found.add(Technique.SPEAR_JAB);
+            // A raised spear only deals damage above the speed its own mod demands, so it is a charge at any speed
+            if (hit.spearRaised() || hit.closingSpeed() >= t.spearChargeMinSpeed) found.add(Technique.SPEAR_CHARGE);
             s.spearTick = tick;
             s.spearVictim = victim;
         } else if (s.hitWeapon == WeaponKind.MACE) {

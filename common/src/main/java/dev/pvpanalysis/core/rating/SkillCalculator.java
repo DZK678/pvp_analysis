@@ -36,13 +36,14 @@ public final class SkillCalculator {
     static final double HEAL_WASTE_PENALTY = 0.3;
 
     public static double mechanics(ParticipantState p) {
-        double combo = clamp((p.maxCombo - 1) / 5.0);
+        double combo = comboLength(p);
+        double critsOrCombos = Math.max(critRate(p), comboControl(p));
         double shields = clamp(p.shieldsDisabled / 2.0);
         double techniques = 0;
         for (Map.Entry<Technique, Integer> e : p.techniques.entrySet()) techniques += e.getKey().weight * e.getValue();
         techniques = clamp(techniques / 4.0);
 
-        double score = critRate(p) * CRIT + combo * COMBO + techniques * TECHNIQUES + shields * SHIELD_BREAKS;
+        double score = critsOrCombos * CRIT + combo * COMBO + techniques * TECHNIQUES + shields * SHIELD_BREAKS;
         double weight = CRIT + COMBO + TECHNIQUES + SHIELD_BREAKS;
         Double charge = avgAttackCharge(p);
         if (charge != null) {
@@ -132,6 +133,20 @@ public final class SkillCalculator {
 
     public static double critRate(ParticipantState p) {
         return p.meleeHits == 0 ? 0 : clamp((double) p.crits / p.meleeHits);
+    }
+
+    /** Longest streak: nothing for a single hit, full from 6 hits. */
+    static double comboLength(ParticipantState p) {
+        return clamp((p.maxCombo - 1) / 5.0);
+    }
+
+    /**
+     * How much a player fights through combos: the share of melee hits that belong to one, limited by the longest
+     * streak. Takes the place of the crit rate when higher, because a sprint hit can never be a crit. One lucky
+     * streak in a long fight is a small share, and one short streak in a short fight is limited by its length.
+     */
+    public static double comboControl(ParticipantState p) {
+        return p.meleeHits == 0 ? 0 : Math.min(comboLength(p), clamp((double) p.comboHits / p.meleeHits));
     }
 
     public static double rangedAccuracy(ParticipantState p) {

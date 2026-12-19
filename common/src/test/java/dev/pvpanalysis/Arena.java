@@ -86,11 +86,16 @@ final class Arena {
 
     /** A melee hit whose swing started with this attack charge. */
     Arena swing(UUID from, UUID to, double amount, double charge) {
-        return hit(new Hit(from, to, amount, DamageKind.MELEE, SWORD, 0, 1, charge, false, 0, 0));
+        return hit(new Hit(from, to, amount, DamageKind.MELEE, SWORD, 0, 1, charge, false, false, 0, 0));
     }
 
     Arena spear(UUID from, UUID to, double amount, double distance, double closingSpeed) {
-        return hit(new Hit(from, to, amount, DamageKind.MELEE, SPEAR, 0, 1, Double.NaN, true, distance, closingSpeed));
+        return spear(from, to, amount, distance, closingSpeed, false);
+    }
+
+    Arena spear(UUID from, UUID to, double amount, double distance, double closingSpeed, boolean raised) {
+        return hit(new Hit(from, to, amount, DamageKind.MELEE, SPEAR, 0, 1, Double.NaN, true, raised, distance,
+                closingSpeed));
     }
 
     /** A four second even trade that ends with the loser's death. */

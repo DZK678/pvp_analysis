@@ -90,7 +90,7 @@ List values are written comma-separated; `[]` empties a list.
 - **No death** means a draw: Skill Score is updated, Elo is not.
 - **Combat logging** is an Elo loss, unless the player was AFK or had no opponent left in the fight. The quitter's Skill Score stays the same unless `killOnCombatLog` is on.
 - **Repeat opponents** on cooldown don't affect Elo, and the fight has a weight of 0.25 in Skill Score.
-- **Mechanics** is made of crit rate (30%), combo length (25%), techniques (30%) and shield breaks (15%). Three more parts count only in fights where they were measured, so a fight without them scores as before: attack charge (15%: none at 50% charge or less, full from 90%), defense (10%: parry rate and jump-resets, where resetting half of the hits taken is already perfect, plus a bonus per blocked mace smash) and re-totem speed (10%: full at 4 ticks or less, none from 40).
+- **Mechanics** is made of crit rate or combo control, whichever is higher (30%), combo length (25%), techniques (30%) and shield breaks (15%). Combo control is the share of melee hits that belong to a combo (3 or more in a row), limited by the combo length score. It is there because a sprint hit can never be a crit, so steady combos make up for a low crit rate. Three more parts count only in fights where they were measured, so a fight without them scores as before: attack charge (15%: none at 50% charge or less, full from 90%), defense (10%: parry rate and jump-resets, where resetting half of the hits taken is already perfect, plus a bonus per blocked mace smash) and re-totem speed (10%: full at 4 ticks or less, none from 40).
 - **Resource Efficiency** loses up to 30% for wasted heals and for healing an opponent.
 
 ## Tiers and review
@@ -145,8 +145,8 @@ Techniques appear under `techniques` in the fight record, counted per fight. The
 | `shield_parry` | A block made soon after raising the shield, not by holding it up | `shieldParryMinTicks` / `shieldParryMaxTicks` (2 / 8) |
 | `jump_reset` | A jump right after taking melee damage, to cut the knockback | `jumpResetTicks` (4) |
 | `cobweb_trap` | A cobweb placed near an opponent you are fighting | `cobwebTrapRadius` (2.5) |
-| `spear_jab` | A spear hit from far melee range | `spearJabMinDistance` (2.5) |
-| `spear_charge` | A spear hit while the two players close in fast (blocks per second) | `spearChargeMinSpeed` (8.0) |
+| `spear_jab` | A spear jab that lands from far melee range | `spearJabMinDistance` (2.5) |
+| `spear_charge` | A hit with a raised spear (right click held), at any speed, or a jab while the two players close in fast (blocks per second) | `spearChargeMinSpeed` (8.0) |
 | `spear_mace_combo` | A spear hit, then a mace hit on the same target | `spearMaceComboTicks` (30) |
 | `crystal_burst`, `anchor_burst`, `cart_burst` | Damage from an end crystal, respawn anchor or TNT minecart | |
 | `combo` | Three hits in a row without being hit back | |
@@ -187,7 +187,15 @@ Or add the items to the tag in a datapack, in `data/pvp_analysis/tags/item/spear
 {"values": [{"id": "somemod:pike", "required": false}]}
 ```
 
-Spear hits are recognised even when a mod uses its own damage type for them, as long as the damage comes straight from the player.
+Spear hits are recognised even when a mod uses its own damage type for them, as long as the damage comes straight from the player. Enchantments and data components don't matter.
+
+What counts (checked against Barched 0.0.12, which adds `minecraft:netherite_spear`):
+
+- **Jab** (left click): always counts as a spear hit. It is a `spear_jab` from `spearJabMinDistance` blocks, and a `spear_charge` too from `spearChargeMinSpeed`.
+- **Charge** (right click held), from either hand: always a `spear_charge`. The backport itself decides how fast you must be moving to deal damage.
+- **Not counted:** a jab that hits nobody, such as using Lunge only to move; hits stopped by a shield; hits on mobs; hits by or on players in Creative.
+
+The spear row in the menu counts techniques, not hits, so a spear hit that was no technique leaves it at "no data". `spear_hits` in the fight record counts every hit.
 
 ### Disconnects
 
