@@ -79,4 +79,9 @@ public final class NeoForgePvpTests {
     public static void spar(GameTestHelper h) {
         PvpScenarios.spar(h);
     }
+
+    @GameTest(template = "arena", batch = "reset", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void reset(GameTestHelper h) {
+        PvpScenarios.reset(h);
+    }
 }

@@ -1,6 +1,7 @@
 package dev.pvpanalysis.gametest;
 
 import com.mojang.authlib.GameProfile;
+import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.CombatSessionManager;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.DisconnectStatus;
@@ -54,12 +55,16 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** End-to-end fights between fake connected players on a real server; proves that every mixin fires. */
 public final class PvpScenarios {
@@ -940,6 +945,67 @@ public final class PvpScenarios {
             h.assertFalse(chat(d).contains("SPAR (not rated)"), "no spar report for a rated fight");
             quit(b);
             quit(d);
+            h.succeed();
+        });
+    }
+
+    /** {@code /pvp reset}. Resets everyone, so it needs its own batch. */
+    public static void reset(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        String name = a.getScoreboardName();
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+
+        h.runAtTickTime(READY, () -> {
+            select(b, 3); // not AFK
+            exchange(a, b);
+        });
+        h.runAtTickTime(READY + 70, () -> {
+            b.invulnerableTime = 0;
+            b.setHealth(1);
+            a.attack(b);
+        });
+        h.runAtTickTime(READY + 75, () -> {
+            PvpAnalysis core = CombatHooks.core();
+            double loserElo = core.storage.profile(b.getUUID()).elo;
+            h.assertTrue(core.storage.profile(a.getUUID()).elo > 1000 && loserElo < 1000, "the fight was rated");
+            for (String command : List.of("pvp reset " + name, "pvp reset all", "pvp reset all confirm")) {
+                runAs(h, a, command, 0);
+            }
+            equal(h, "reset is op-only", 1, core.storage.profile(a.getUUID()).wins);
+            equal(h, "unknown player", List.of("No statistics found for nobody"), run(h, "pvp reset nobody", 4));
+
+            // Online
+            equal(h, "reply", List.of("Statistics of " + name + " have been reset"), run(h, "pvp reset " + name, 4));
+            equal(h, "elo", 1000.0, core.storage.profile(a.getUUID()).elo);
+            equal(h, "wins", 0, core.storage.profile(a.getUUID()).wins);
+            h.assertTrue(chat(a).contains("An admin has reset your PvP statistics"), "a is told");
+            equal(h, "own history", null, core.storage.lastFight(a.getUUID()).join());
+            equal(h, "opponent's elo", loserElo, core.storage.profile(b.getUUID()).elo);
+            h.assertTrue(lastFight(b).valid, "opponent's history");
+
+            // Offline, by UUID
+            quit(b);
+            equal(h, "offline reply", List.of("Statistics of " + b.getScoreboardName() + " have been reset"),
+                    run(h, "pvp reset " + b.getUUID(), 4));
+            equal(h, "offline losses", 0, core.storage.profile(b.getUUID()).losses);
+
+            // Everyone
+            equal(h, "not asked yet", List.of("Nothing to confirm, or the time ran out. Start with /pvp reset all"),
+                    run(h, "pvp reset all confirm", 4));
+            CommandSourceStack admin = a.createCommandSourceStack().withPermission(4);
+            h.getLevel().getServer().getCommands().performPrefixedCommand(admin, "pvp reset all");
+            h.assertTrue(chat(a).contains("Profiles: " + core.storage.profiles().size() + "."), chat(a));
+            equal(h, "button", List.of("/pvp reset all confirm"), buttons(a));
+            h.assertFalse(core.storage.profiles().isEmpty(), "still waiting for the confirmation");
+            h.getLevel().getServer().getCommands().performPrefixedCommand(admin, buttons(a).get(0).substring(1));
+            h.assertTrue(core.storage.profiles().isEmpty(), "everyone is reset");
+            Matcher reply = Pattern.compile("Backup: (.+)").matcher(chat(a));
+            h.assertTrue(reply.find(), chat(a));
+            Path backup = Path.of(reply.group(1));
+            h.assertTrue(Files.exists(backup.resolve("players").resolve(a.getUUID() + ".json")), "profile backup");
+            h.assertTrue(Files.exists(backup.resolve("fights_history.jsonl")), "history backup");
+            quit(a);
             h.succeed();
         });
     }

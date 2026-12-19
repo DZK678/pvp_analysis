@@ -12,6 +12,7 @@ import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
+import dev.pvpanalysis.core.reset.StatsReset;
 import dev.pvpanalysis.core.review.FightBreakdown;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
@@ -26,6 +27,7 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -114,7 +116,15 @@ public final class PvpCommands {
                                         .map(StringArgumentType::escapeIfRequired), b))
                                 .executes(PvpCommands::showConfig)
                                 .then(argument("value", StringArgumentType.greedyString())
-                                        .executes(PvpCommands::setConfig)))));
+                                        .executes(PvpCommands::setConfig))))
+                .then(literal("reset").requires(s -> s.hasPermission(OP_LEVEL))
+                        .then(literal("all")
+                                .executes(PvpCommands::askResetAll)
+                                .then(literal("confirm").executes(PvpCommands::resetAll)))
+                        .then(argument("player", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                        core().storage.profiles().stream().map(p -> p.name), b))
+                                .executes(PvpCommands::resetPlayer))));
     }
 
     private static PvpAnalysis core() {
@@ -403,6 +413,49 @@ public final class PvpCommands {
             // Clients cache the command tree
             s.getServer().getPlayerList().getPlayers().forEach(p -> s.getServer().getCommands().sendCommands(p));
         }
+        return 1;
+    }
+
+    // ---- reset ----
+
+    private static int resetPlayer(CommandContext<CommandSourceStack> c) {
+        CommandSourceStack s = c.getSource();
+        String target = word(c, "player");
+        // Whoever is online under this name now, not a former owner of it
+        ServerPlayer online = s.getServer().getPlayerList().getPlayerByName(target);
+        PlayerProfile known = online == null ? core().storage.find(target) : null;
+        if (online == null && known == null) return fail(s, Texts.RESET_UNKNOWN.of(target));
+        UUID id = online != null ? online.getUUID() : known.uuid;
+        String name = online != null ? online.getScoreboardName() : known.name;
+        core().resets.resetPlayer(id, name);
+        Constants.LOG.info("{} reset the PvP statistics of {} ({})", s.getTextName(), name, id);
+        s.sendSuccess(() -> Chat.of(Texts.RESET_DONE.of(name)), false);
+        return 1;
+    }
+
+    private static int askResetAll(CommandContext<CommandSourceStack> c) {
+        CommandSourceStack s = c.getSource();
+        int profiles = core().resets.requestAll(s.getTextName());
+        s.sendSuccess(() -> Chat.of(Texts.RESET_ALL_ASK.of(profiles, StatsReset.CONFIRM_SECONDS)), false);
+        if (s.getPlayer() != null) {
+            s.sendSuccess(() -> Chat.button(Texts.RESET_ALL_CONFIRM.of(), "/pvp reset all confirm",
+                    ChatFormatting.RED), false);
+        }
+        return 1;
+    }
+
+    private static int resetAll(CommandContext<CommandSourceStack> c) {
+        CommandSourceStack s = c.getSource();
+        StatsReset.Summary done;
+        try {
+            done = core().resets.confirmAll(s.getTextName());
+        } catch (IOException e) {
+            Constants.LOG.error("PvP statistics could not be backed up, nothing was reset", e);
+            return fail(s, Texts.RESET_ALL_FAILED.of());
+        }
+        if (done == null) return fail(s, Texts.RESET_ALL_EXPIRED.of());
+        Constants.LOG.info("{} reset all PvP statistics, backup in {}", s.getTextName(), done.backup());
+        s.sendSuccess(() -> Chat.of(Texts.RESET_ALL_DONE.of(done.profiles(), done.backup().toString())), false);
         return 1;
     }
 

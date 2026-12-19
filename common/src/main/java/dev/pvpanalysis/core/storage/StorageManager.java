@@ -14,20 +14,27 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
 /**
- * players/&lt;uuid&gt;.json + fights_history.jsonl. Profiles live in memory (server thread). Writes run
+ * players/&lt;uuid&gt;.json + fights_history.jsonl, and backups/ of them from full resets. Profiles live in memory (server thread). Writes run
  * in order on one background thread and history reads on another, so a long read never delays saving; a read first
  * waits for the writes queued before it.
  */
@@ -39,9 +46,14 @@ public final class StorageManager {
 
     private static final String TIMESTAMP = "\"timestamp\":";
 
+    private static final DateTimeFormatter BACKUP_NAME = DateTimeFormatter.ofPattern("'reset-'yyyy-MM-dd_HH-mm-ss");
+    /** A history read that takes longer than this makes a full reset fail. */
+    private static final int READ_TIMEOUT_SECONDS = 10;
+
     private final Path playersDir;
     private final Path historyFile;
     private final Path dossiersDir;
+    private final Path backupsDir;
     private final Map<UUID, PlayerProfile> profiles = new HashMap<>();
     private final ExecutorService writeExecutor = thread("pvp-analysis-write");
     private final ExecutorService readExecutor = thread("pvp-analysis-read");
@@ -50,6 +62,7 @@ public final class StorageManager {
         this.playersDir = root.resolve("players");
         this.historyFile = root.resolve("fights_history.jsonl");
         this.dossiersDir = root.resolve("dossiers");
+        this.backupsDir = root.resolve("backups");
     }
 
     private static ExecutorService thread(String name) {
@@ -111,7 +124,16 @@ public final class StorageManager {
     public PlayerProfile findByName(String name) {
         // Names can be reused after a rename: prefer the most recently seen fighter
         return profiles.values().stream().filter(p -> p.name.equalsIgnoreCase(name))
-                .max((a, b) -> Long.compare(a.lastFightAt, b.lastFightAt)).orElse(null);
+                .max(Comparator.comparingLong(p -> Math.max(p.lastFightAt, p.resetAt))).orElse(null);
+    }
+
+    /** By UUID or by name; null when there is no such profile. */
+    public PlayerProfile find(String nameOrUuid) {
+        try {
+            return profiles.get(UUID.fromString(nameOrUuid));
+        } catch (IllegalArgumentException e) {
+            return findByName(nameOrUuid);
+        }
     }
 
     public PlayerProfile getOrCreate(UUID uuid, String name, double startElo) {
@@ -122,6 +144,70 @@ public final class StorageManager {
         String json = PRETTY.toJson(p); // on the server thread: the profile is mutable
         Path file = playersDir.resolve(p.uuid + ".json");
         submit(() -> FileUtil.writeAtomically(file, json));
+    }
+
+    /** Replaces the profile with a new one; earlier fights stay in the file but are hidden from this player's reads. */
+    public void reset(UUID uuid, String name, double startElo, long now) {
+        PlayerProfile fresh = new PlayerProfile(uuid, name, startElo);
+        fresh.resetAt = now;
+        profiles.put(uuid, fresh);
+        save(fresh);
+    }
+
+    /**
+     * Moves all profiles and the history to a new backup folder. Blocks until everything queued before is written, so
+     * the backup is complete and nothing old is written after it. When it throws, nothing has changed.
+     *
+     * @return the backup folder
+     */
+    public Path resetAll(long now) throws IOException {
+        // Windows cannot move a file that is being read. Waited for here, not on the write thread, which must
+        // never depend on reads; no new read can start, because this is the thread that starts them
+        await(CompletableFuture.runAsync(() -> { }, readExecutor), READ_TIMEOUT_SECONDS);
+        CompletableFuture<Path> moved = new CompletableFuture<>();
+        writeExecutor.execute(() -> {
+            try {
+                moved.complete(moveToBackup(now));
+            } catch (IOException | RuntimeException e) {
+                moved.completeExceptionally(e);
+            }
+        });
+        // No timeout: giving up would leave a move that may still happen
+        Path backup = await(moved, 0);
+        profiles.clear();
+        return backup;
+    }
+
+    private Path moveToBackup(long now) throws IOException {
+        Files.createDirectories(backupsDir);
+        String name = BACKUP_NAME.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()));
+        Path backup = backupsDir.resolve(name);
+        for (int i = 2; Files.exists(backup); i++) backup = backupsDir.resolve(name + "-" + i);
+        Files.createDirectory(backup);
+        Path players = backup.resolve(playersDir.getFileName());
+        boolean hadPlayers = Files.exists(playersDir);
+        if (hadPlayers) Files.move(playersDir, players);
+        try {
+            if (Files.exists(historyFile)) Files.move(historyFile, backup.resolve(historyFile.getFileName()));
+        } catch (IOException | RuntimeException e) {
+            if (hadPlayers) Files.move(players, playersDir);
+            throw e;
+        }
+        return backup;
+    }
+
+    /** @param seconds 0 waits as long as it takes */
+    private static <T> T await(CompletableFuture<T> future, int seconds) throws IOException {
+        try {
+            return seconds == 0 ? future.join() : future.get(seconds, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted", e);
+        } catch (TimeoutException e) {
+            throw new IOException("a history read is still running", e);
+        } catch (ExecutionException | CompletionException e) {
+            throw new IOException(e.getCause());
+        }
     }
 
     public void append(FightRecord record) {
@@ -141,17 +227,19 @@ public final class StorageManager {
         submit(() -> FileUtil.writeAtomically(file, json));
     }
 
-    /** The player's fights since the given time, newest first. */
+    /** The player's fights since the given time, but not from before a reset, newest first. */
     public CompletableFuture<List<FightRecord>> fightsSince(UUID player, long sinceMillis) {
         return query(player, sinceMillis, Integer.MAX_VALUE);
     }
 
-    /** The player's latest fight, or null. */
+    /** The player's latest fight since a reset, or null. */
     public CompletableFuture<FightRecord> lastFight(UUID player) {
         return query(player, 0, 1).thenApply(l -> l.isEmpty() ? null : l.get(0));
     }
 
-    private CompletableFuture<List<FightRecord>> query(UUID player, long since, int limit) {
+    private CompletableFuture<List<FightRecord>> query(UUID player, long from, int limit) {
+        PlayerProfile profile = profiles.get(player);
+        long since = profile == null || profile.resetAt == 0 ? from : Math.max(from, profile.resetAt + 1);
         String needle = player.toString();
         CompletableFuture<Void> written = CompletableFuture.runAsync(() -> { }, writeExecutor);
         return CompletableFuture.supplyAsync(() -> {
