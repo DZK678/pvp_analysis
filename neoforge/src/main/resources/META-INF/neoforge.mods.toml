@@ -1,11 +1,14 @@
 modLoader = "javafml"
 loaderVersion = "[4,)"
 license = "MIT"
+issueTrackerURL = "${mod_url}/issues"
 
 [[mods]]
 modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "${mod_name}"
+authors = "${mod_authors}"
+displayURL = "${mod_url}"
 description = '''${mod_description}'''
 # The client part is optional: a client may join with or without the mod, and a modded client may join any server
 displayTest = "IGNORE_ALL_VERSION"
@@ -16,7 +19,7 @@ config = "pvp_analysis.mixins.json"
 [[dependencies.${mod_id}]]
 modId = "neoforge"
 type = "required"
-versionRange = "[21.1,)"
+versionRange = "[${neoforge_min_version},)"
 ordering = "NONE"
 side = "BOTH"
 
