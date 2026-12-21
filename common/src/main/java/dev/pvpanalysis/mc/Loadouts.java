@@ -1,6 +1,7 @@
 package dev.pvpanalysis.mc;
 
 import dev.pvpanalysis.core.model.Loadout;
+import dev.pvpanalysis.core.model.StartLoadout;
 import dev.pvpanalysis.mixin.AttributeInstanceAccessor;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -22,11 +23,18 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
-/** Reads what {@link dev.pvpanalysis.core.combat.OpGearRule} judges. */
+/** Reads what {@link dev.pvpanalysis.core.combat.OpGearRule} judges, and the loadout a fight starts with. */
 final class Loadouts {
     /** Attack damage of a bare hand. */
     private static final double PLAYER_ATTACK = 1;
+    private static final Set<String> PROTECTION = Set.of("minecraft:protection", "minecraft:fire_protection",
+            "minecraft:blast_protection", "minecraft:projectile_protection");
+    /** A list of what is recorded, so an effect of another mod cannot end up in a shared dataset. */
+    private static final Set<String> COMBAT_EFFECTS = Set.of("strength", "weakness", "speed", "slowness",
+            "resistance", "fire_resistance", "regeneration", "absorption", "health_boost", "haste", "jump_boost",
+            "slow_falling", "poison", "wither");
 
     private Loadouts() {
     }
@@ -52,6 +60,22 @@ final class Loadouts {
         double held = value(attack.getBaseValue(), without(attack.getModifiers(), fromEffects));
         double damage = Math.max(held, Math.max(weaponDamage(weapon), weaponDamage(p.getMainHandItem())));
         return new Loadout(enchants, damage, p.getMaxHealth(), extraAttack(p, attack, fromEffects), effects);
+    }
+
+    static StartLoadout start(ServerPlayer p) {
+        Loadout now = read(p, ItemStack.EMPTY);
+        List<Loadout.Enchant> armour = new ArrayList<>();
+        for (ItemStack piece : p.getArmorSlots()) addEnchants(armour, piece);
+        int protection = armour.stream().filter(e -> PROTECTION.contains(e.id())).mapToInt(Loadout.Enchant::level)
+                .sum();
+        Map<String, Integer> effects = new TreeMap<>();
+        now.effects().forEach((id, level) -> {
+            ResourceLocation effect = ResourceLocation.parse(id);
+            if (effect.getNamespace().equals(ResourceLocation.DEFAULT_NAMESPACE)
+                    && COMBAT_EFFECTS.contains(effect.getPath())) effects.put(effect.getPath(), level);
+        });
+        return new StartLoadout(p.getArmorValue(), p.getAttributeValue(Attributes.ARMOR_TOUGHNESS), protection,
+                Math.round(now.weaponDamage() * 100) / 100.0, effects);
     }
 
     /** Commands change the base or add saved modifiers; custom armour and offhand items bring modifiers of their own. */

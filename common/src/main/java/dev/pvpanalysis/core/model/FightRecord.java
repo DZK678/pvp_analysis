@@ -1,5 +1,7 @@
 package dev.pvpanalysis.core.model;
 
+import com.google.gson.annotations.SerializedName;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -8,6 +10,9 @@ import java.util.UUID;
 
 /** One finished fight: a line of fights_history.jsonl and the webhook payload. Serialised in snake_case. */
 public final class FightRecord {
+    /** Raised when the fields of a record change; records without the field are version 1. */
+    public static final int SCHEMA_VERSION = 2;
+
     public UUID fightId;
     /** When the fight was closed, epoch millis. Never decreases down the history file. */
     public long timestamp;
@@ -17,6 +22,14 @@ public final class FightRecord {
     public String type;
     /** True when the fight passed validation and counted for at least one rating. */
     public boolean valid;
+    // Fields from schema version 2 on are boxed or objects: absent in older records, never a made-up 0
+    public Integer schemaVersion;
+    public String modVersion;
+    /** See {@code DatasetExporter.balanceHash}. */
+    public String balanceConfigHash;
+    public EndReason endReason;
+    /** Mean server tick time up to the last blow, whole milliseconds; null when not measured. */
+    public Integer avgMspt;
     public List<Participant> participants = new ArrayList<>();
 
     public Participant participant(UUID uuid) {
@@ -124,6 +137,39 @@ public final class FightRecord {
         public double eloAfter;
         /** Tier name (LT6..HT1 or UNRANKED) after this fight. */
         public String tier;
+
+        // Diagnostics for offline calibration (schema version 2); none of them takes part in a rating
+        /** Damage dealt by {@link DamageBucket}. */
+        public Map<String, Double> damageByKind;
+        /** Null for a player who did not die. */
+        public DeathCause deathCause;
+        /** Of the blow that killed; null when no other player dealt it. */
+        public DamageBucket killingBlowKind;
+        /** Damage from the world and mobs, and from the player's own doing; neither is in damageTaken. */
+        public Double unattributedDamageTaken;
+        public Double selfDamage;
+        public StartLoadout startLoadout;
+        /** In steps of 25 ms. */
+        public Integer pingAvgMs;
+        public Integer pingMaxMs;
+        /** From the start of the fight to this player's first damaging hit. */
+        public Integer firstHitMs;
+        /** Health / max health, without absorption; the end is the moment of the fight's last blow. */
+        public Double minHpFraction;
+        public Double endHpFraction;
+        @SerializedName("ticks_below_30pct")
+        public Integer ticksBelow30pct;
+        @SerializedName("damage_dealt_below_30pct")
+        public Double damageDealtBelow30pct;
+        /** Between this player's own damaging hits. */
+        public Integer hitIntervalAvgMs;
+        public Integer hitIntervalMedianMs;
+        /** From being hit to hitting that opponent back. */
+        public Integer counterHitMedianMs;
+        public Integer glideTicks;
+        public Integer pearlsUsed;
+        public Integer crystalsPlaced;
+        public Integer anchorsCharged;
     }
 
     public static final class LostItem {

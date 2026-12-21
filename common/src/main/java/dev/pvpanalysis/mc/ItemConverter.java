@@ -53,14 +53,16 @@ final class ItemConverter {
         }
     }
 
-    /** Armour, hotbar and offhand. */
+    /** Armour, hotbar and offhand, and the diagnostics of the start of a fight. */
     static PlayerSnapshot snapshot(ServerPlayer player) {
         Inventory inv = player.getInventory();
         List<ItemInfo> gear = new ArrayList<>();
         for (int i = 0; i < inv.armor.size(); i++) add(gear, inv.armor.get(i), ARMOR_SLOTS[i]);
         add(gear, inv.offhand.get(0), "offhand");
         for (int i = 0; i < Inventory.getSelectionSize(); i++) add(gear, inv.items.get(i), "hotbar_" + (i + 1));
-        return new PlayerSnapshot(player.getScoreboardName(), gear);
+        float max = player.getMaxHealth();
+        return new PlayerSnapshot(player.getScoreboardName(), gear, Loadouts.start(player),
+                max <= 0 ? Double.NaN : player.getHealth() / max, player.connection.latency());
     }
 
     static List<ItemInfo> inventory(ServerPlayer player) {

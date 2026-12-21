@@ -5,8 +5,11 @@ import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.CombatSessionManager;
+import dev.pvpanalysis.core.model.DamageBucket;
+import dev.pvpanalysis.core.model.DeathCause;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.DisconnectStatus;
+import dev.pvpanalysis.core.model.EndReason;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.mc.CombatHooks;
@@ -43,6 +46,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.entity.projectile.Arrow;
@@ -203,6 +207,9 @@ public final class PvpScenarios {
         h.runAtTickTime(READY + 20, () -> {
             FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
             h.assertTrue(pb.combatLogged, "combat log recorded");
+            equal(h, "end reason", EndReason.COMBAT_LOG, lastFight(b).endReason);
+            equal(h, "not killed", null, pb.deathCause);
+            h.assertTrue(lastFight(b).participant(a.getUUID()).damageByKind.get("anchor") > 0, "anchor damage");
             equal(h, "reason", DisconnectReason.MANUAL, pb.disconnectReason);
             equal(h, "outcome", Outcome.LOSS, pb.outcome);
             equal(h, "anchor burst", 1, lastFight(b).participant(a.getUUID()).techniques.get("anchor_burst"));
@@ -440,6 +447,9 @@ public final class PvpScenarios {
             equal(h, "melee hits", 1, pa.meleeHits);
             equal(h, "spear charge", 1, pa.techniques.get("spear_charge"));
             equal(h, "spear jab", null, pa.techniques.get("spear_jab"));
+            FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
+            equal(h, "died of the void", DeathCause.VOID, pb.deathCause);
+            equal(h, "no killing blow", null, pb.killingBlowKind);
             quit(a);
             quit(b);
             h.succeed();
@@ -1068,6 +1078,7 @@ public final class PvpScenarios {
             equal(h, "metadata and fights", Integer.parseInt(m.group(1)) + 1, lines.size());
             JsonObject metadata = JsonParser.parseString(lines.get(0)).getAsJsonObject();
             equal(h, "loader", loader, metadata.get("loader").getAsString());
+            equal(h, "dataset version", 3, metadata.get("dataset_version").getAsInt());
             equal(h, "minecraft", "1.21.1", metadata.get("minecraft_version").getAsString());
             h.assertTrue(metadata.get("mod_version").getAsString().matches("\\d.*"), "mod version: " + metadata);
             String text = String.join("\n", lines);
@@ -1075,6 +1086,113 @@ public final class PvpScenarios {
             h.assertFalse(text.contains("fighter_"), "a name is left");
             h.assertFalse(Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-").matcher(text).find(), "a uuid is left");
         }));
+    }
+
+    /** The diagnostic fields, filled by the real hooks. */
+    public static void telemetry(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        Holder<Enchantment> protection = h.getLevel().registryAccess().registryOrThrow(Registries.ENCHANTMENT)
+                .getHolderOrThrow(Enchantments.PROTECTION);
+        Map<EquipmentSlot, Item> armour = Map.of(EquipmentSlot.HEAD, Items.NETHERITE_HELMET,
+                EquipmentSlot.CHEST, Items.NETHERITE_CHESTPLATE, EquipmentSlot.LEGS, Items.NETHERITE_LEGGINGS,
+                EquipmentSlot.FEET, Items.NETHERITE_BOOTS);
+        armour.forEach((slot, item) -> {
+            ItemStack piece = new ItemStack(item);
+            piece.enchant(protection, 4);
+            a.setItemSlot(slot, piece);
+        });
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+        a.getInventory().setItem(1, new ItemStack(Items.MACE));
+        a.getInventory().setItem(2, new ItemStack(Items.END_CRYSTAL));
+        a.getInventory().setItem(3, new ItemStack(Items.GLOWSTONE));
+        a.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 1000, 1));
+        b.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 1000, 3));
+
+        h.runAtTickTime(READY, () -> {
+            face(a, b);
+            face(b, a);
+            select(a, 0);
+            select(b, 3); // not AFK
+            exchange(a, b);
+        });
+        h.runAtTickTime(READY + 3, () -> {
+            a.invulnerableTime = b.invulnerableTime = 0;
+            b.hurt(b.damageSources().lava(), 2);
+            a.hurt(a.damageSources().explosion(a, a), 10);
+        });
+        h.runAtTickTime(READY + 6, () -> {
+            BlockPos obsidian = h.absolutePos(new BlockPos(3, 2, 2));
+            h.getLevel().setBlockAndUpdate(obsidian, Blocks.OBSIDIAN.defaultBlockState());
+            select(a, 2);
+            useOn(a, obsidian);
+            h.getLevel().getEntitiesOfClass(EndCrystal.class, new AABB(obsidian).inflate(2)).forEach(EndCrystal::discard);
+            BlockPos anchor = h.absolutePos(new BlockPos(3, 2, 6));
+            h.getLevel().setBlockAndUpdate(anchor, Blocks.RESPAWN_ANCHOR.defaultBlockState());
+            select(a, 3);
+            useOn(a, anchor);
+            equal(h, "charge", 1, h.getLevel().getBlockState(anchor).getValue(RespawnAnchorBlock.CHARGE));
+            select(a, 1);
+        });
+        h.runAtTickTime(READY + 40, () -> {
+            face(a, b);
+            smash(a, b);
+            h.assertTrue(b.isAlive(), "b should survive the smash");
+        });
+        h.runAtTickTime(READY + 70, () -> {
+            select(a, 0);
+            finish(a, b);
+            h.assertTrue(b.isDeadOrDying(), "b should be dead");
+        });
+        h.runAtTickTime(READY + 75, () -> {
+            FightRecord f = lastFight(b);
+            FightRecord.Participant pa = f.participant(a.getUUID());
+            FightRecord.Participant pb = f.participant(b.getUUID());
+            equal(h, "schema", FightRecord.SCHEMA_VERSION, f.schemaVersion);
+            h.assertTrue(f.modVersion != null && f.modVersion.matches("\\d.*"), "mod version: " + f.modVersion);
+            h.assertTrue(f.balanceConfigHash.matches("[0-9a-f]{12}"), "hash: " + f.balanceConfigHash);
+            equal(h, "end reason", EndReason.DEATH, f.endReason);
+            h.assertTrue(f.avgMspt != null && f.avgMspt >= 0, "mspt: " + f.avgMspt);
+
+            equal(h, "armour", 20, pa.startLoadout.armorPoints);
+            equal(h, "toughness", 12.0, pa.startLoadout.armorToughness);
+            equal(h, "protection", 16, pa.startLoadout.protectionEpf);
+            equal(h, "weapon", 8.0, pa.startLoadout.weaponAttackDamage);
+            equal(h, "effects", Map.of("strength", 2), pa.startLoadout.effectsAtStart);
+            equal(h, "effects b", Map.of("resistance", 4), pb.startLoadout.effectsAtStart);
+
+            h.assertTrue(pa.damageByKind.get("melee") > 0 && pa.damageByKind.get("mace") > 0,
+                    "kinds: " + pa.damageByKind);
+            equal(h, "kinds add up", Math.round(pa.damageDealt * 10),
+                    Math.round(pa.damageByKind.values().stream().mapToDouble(Double::doubleValue).sum() * 10));
+            equal(h, "death cause", DeathCause.PLAYER_MELEE, pb.deathCause);
+            equal(h, "killing blow", DamageBucket.MELEE, pb.killingBlowKind);
+            equal(h, "winner lives", null, pa.deathCause);
+            h.assertTrue(pb.unattributedDamageTaken > 0, "lava: " + pb.unattributedDamageTaken);
+            equal(h, "no self damage b", 0.0, pb.selfDamage);
+            h.assertTrue(pa.selfDamage > 0, "own blast: " + pa.selfDamage);
+            equal(h, "taken is the opponent's only", pb.damageDealt, pa.damageTaken);
+
+            equal(h, "crystals", 1, pa.crystalsPlaced);
+            equal(h, "anchors", 1, pa.anchorsCharged);
+            equal(h, "ping", 0, pa.pingAvgMs);
+            equal(h, "first hit", 0, pa.firstHitMs);
+            equal(h, "lowest hp of the dead", 0.0, pb.minHpFraction);
+            equal(h, "end hp of the dead", 0.0, pb.endHpFraction);
+            h.assertTrue(pa.minHpFraction > 0 && pa.minHpFraction < 1, "winner hp: " + pa.minHpFraction);
+            // A hits at ticks 0, 40 and 70; b only at tick 0, which a answers with the smash
+            equal(h, "rhythm", 1750, pa.hitIntervalMedianMs);
+            equal(h, "counter hit", 2000, pa.counterHitMedianMs);
+            equal(h, "b never answered later", null, pb.counterHitMedianMs);
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    private static void useOn(ServerPlayer p, BlockPos pos) {
+        p.gameMode.useItemOn(p, p.level(), p.getMainHandItem(), InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false));
     }
 
     /** One kill per case: fights with gear beyond vanilla limits leave no record, the strongest legal ones do. */

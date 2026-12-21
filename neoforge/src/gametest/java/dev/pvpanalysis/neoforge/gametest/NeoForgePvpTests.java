@@ -90,6 +90,11 @@ public final class NeoForgePvpTests {
         PvpScenarios.exportDataset(h, "neoforge");
     }
 
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void telemetry(GameTestHelper h) {
+        PvpScenarios.telemetry(h);
+    }
+
     @GameTest(template = "arena", batch = "opGear", timeoutTicks = PvpScenarios.TIMEOUT)
     public static void opGear(GameTestHelper h) {
         PvpScenarios.opGear(h);

@@ -67,6 +67,13 @@ public final class PvpAnalysis {
     public PvpAnalysis(Path configFile, Path dataDir, LongSupplier clock,
                        Function<UUID, PlayerSnapshot> snapshots, Function<UUID, List<ItemInfo>> killLogger,
                        Notifier notifier) throws IOException {
+        this(configFile, dataDir, clock, snapshots, killLogger, notifier, null);
+    }
+
+    /** @param modVersion written into every fight record; null when unknown */
+    public PvpAnalysis(Path configFile, Path dataDir, LongSupplier clock,
+                       Function<UUID, PlayerSnapshot> snapshots, Function<UUID, List<ItemInfo>> killLogger,
+                       Notifier notifier, String modVersion) throws IOException {
         this.clock = clock;
         this.notifier = notifier;
         config = new ConfigManager(configFile);
@@ -75,7 +82,7 @@ public final class PvpAnalysis {
         storage.load();
         webhook = new WebhookExporter(config::get);
         processor = new FightProcessor(new CombatCostTracker(config::get),
-                (id, name) -> storage.getOrCreate(id, name, config.get().eloStart));
+                (id, name) -> storage.getOrCreate(id, name, config.get().eloStart), modVersion);
         sessions = new CombatSessionManager(config::get, new TechniqueDetector(config::get), snapshots, clock,
                 killLogger, this::onFightStart, this::onFightEnd, this::areSparring, this::onSparBroken);
         spars = new SparManager(config::get, clock, sessions::isEngaged, notifier);

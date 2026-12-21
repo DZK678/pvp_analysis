@@ -1,5 +1,7 @@
 package dev.pvpanalysis.core.combat;
 
+import dev.pvpanalysis.core.model.EndReason;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -25,6 +27,12 @@ public final class CombatSession {
     /** Set once; a fight that broke a rule stays void even when the gear is put away. */
     private VoidReason voidReason;
     private String voidCulprit;
+    /** Set by whatever last took a participant out of a running fight. */
+    EndReason endReason;
+    private double tickTimeSum;
+    private int tickTimes;
+    private double pendingTickTimeSum;
+    private int pendingTickTimes;
     final Map<UUID, ParticipantState> participants = new LinkedHashMap<>();
     final List<Defeat> defeats = new ArrayList<>();
 
@@ -36,6 +44,37 @@ public final class CombatSession {
     void touch(long tick, long millis) {
         lastActionTick = tick;
         lastActionMillis = millis;
+        commitTickTimes();
+        participants.values().forEach(p -> p.telemetry.commit());
+    }
+
+    /** @param atAction measured in the tick of the last blow */
+    void tickTime(double millis, boolean atAction) {
+        pendingTickTimeSum += millis;
+        pendingTickTimes++;
+        if (atAction) commitTickTimes();
+    }
+
+    private void commitTickTimes() {
+        tickTimeSum += pendingTickTimeSum;
+        tickTimes += pendingTickTimes;
+        pendingTickTimeSum = 0;
+        pendingTickTimes = 0;
+    }
+
+    /** Mean server tick time up to the last blow, without the idle tail; null when never measured. */
+    public Double avgTickMillis() {
+        // A fight over within one tick has nothing but the tick that closed it
+        if (tickTimes > 0) return tickTimeSum / tickTimes;
+        return pendingTickTimes > 0 ? pendingTickTimeSum / pendingTickTimes : null;
+    }
+
+    public EndReason endReason() {
+        return endReason;
+    }
+
+    public long startTick() {
+        return startTick;
     }
 
     /** A training fight between two players who agreed to it: analysed, never rated or stored. */

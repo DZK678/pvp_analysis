@@ -35,7 +35,8 @@ public final class PvpAnalysisNeoForge {
 
         // Server events: on a client they only fire for its integrated server
         IEventBus bus = NeoForge.EVENT_BUS;
-        bus.addListener((ServerStartingEvent e) -> CombatHooks.serverStarting(e.getServer()));
+        bus.addListener((ServerStartingEvent e) ->
+                CombatHooks.serverStarting(e.getServer(), version(Constants.MOD_ID)));
         bus.addListener((ServerStoppingEvent e) -> CombatHooks.serverStopping());
         bus.addListener((ServerTickEvent.Post e) -> CombatHooks.serverTick(e.getServer()));
         bus.addListener((RegisterCommandsEvent e) -> PvpCommands.register(e.getDispatcher(), environment()));
