@@ -342,6 +342,33 @@ Fight statistics stay exact, so someone who already has your history or webhook 
 
 Item ids are kept as they are, in `gear`, `consumables`, `lost_loot` and the `itemValues` of the metadata. Ids from other mods (`somemod:ruby_sword`) tell what your server runs; look through the file if that matters to you.
 
+### Dataset version 3
+
+Each fight also carries raw diagnostics for calibration. They are in `fights_history.jsonl` and the webhook too, and none of them changes Skill Score, Elo or the winner.
+
+| Per fight | Meaning |
+|---|---|
+| `schema_version`, `mod_version` | Record layout (2) and the mod that wrote it; records without them are older |
+| `balance_config_hash` | 12 hex digits of SHA-256 over the balance settings only, so fights judged by the same rules can be grouped. The metadata line has the hash of the current settings |
+| `end_reason` | `death`, `timeout`, `combat_log`, `cancel` (broken off without a penalty, e.g. a kick) or `shutdown`. Voided fights are never stored |
+| `avg_mspt` | Mean server tick time up to the last blow, whole ms |
+
+| Per participant | Meaning |
+|---|---|
+| `damage_by_kind` | Damage dealt as `melee`, `ranged`, `crystal`, `anchor`, `cart`, `mace`, `other`; they add up to `damage_dealt` |
+| `death_cause`, `killing_blow_kind` | Only for the dead: `player_melee`, `projectile`, `explosion`, `fall`, `fire_lava`, `void`, `mob`, `self` or `other`; the kind is absent unless another player dealt the blow |
+| `unattributed_damage_taken`, `self_damage` | From the world and mobs, and from the player's own doing; not part of `damage_taken` |
+| `start_loadout` | `armor_points`, `armor_toughness`, `protection_epf` (summed levels of the four Protection enchantments on armour), `weapon_attack_damage` of the weapon in hand, `effects_at_start` (vanilla combat effects only) |
+| `ping_avg_ms`, `ping_max_ms` | Rounded to 25 ms |
+| `first_hit_ms` | From the start of the fight to the first damaging hit |
+| `min_hp_fraction`, `end_hp_fraction` | Health / max health; the end is the moment of the last blow |
+| `ticks_below_30pct`, `damage_dealt_below_30pct` | Time spent and damage dealt below 30% health |
+| `hit_interval_avg_ms`, `hit_interval_median_ms` | Between the player's own damaging hits |
+| `counter_hit_median_ms` | From being hit to hitting that opponent back |
+| `glide_ticks`, `pearls_used`, `crystals_placed`, `anchors_charged` | Elytra flight, ender pearls thrown, crystals and anchor charges during the fight |
+
+A value that could not be measured is absent, not 0. A fight stays open until the combat tag runs out; health, gliding, environment damage and `avg_mspt` from after its last blow are left out. The export holds no names, UUIDs, coordinates, world names, tokens or custom item names.
+
 **For analysis:** `style`, `skill_after` and `tier` are computed from the fight itself and the fights before it. Don't use them as features to predict a fight's outcome; that leaks the answer into the input.
 
 ## JSON and webhook integration
@@ -362,6 +389,8 @@ A shortened fight record:
 {
   "type": "1v1",
   "valid": true,
+  "schema_version": 2,
+  "end_reason": "combat_log",
   "duration_seconds": 42.5,
   "participants": [
     {

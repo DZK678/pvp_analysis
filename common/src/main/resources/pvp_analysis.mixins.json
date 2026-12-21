@@ -17,6 +17,7 @@
     "PlayerListInvoker",
     "PlayerListMixin",
     "PlayerMixin",
+    "RespawnAnchorBlockMixin",
     "ServerCommonPacketListenerImplAccessor",
     "ServerCommonPacketListenerImplMixin",
     "ServerGamePacketListenerImplMixin",

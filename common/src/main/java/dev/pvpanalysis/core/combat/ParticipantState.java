@@ -33,6 +33,7 @@ public final class ParticipantState {
     public final UUID uuid;
     public final String name;
     public final List<ItemInfo> gear;
+    public final Telemetry telemetry = new Telemetry();
     /** Seen in the hotbar or the offhand at any moment of the fight. */
     public boolean shieldInKit;
     public boolean axeInKit;
@@ -209,5 +210,6 @@ public final class ParticipantState {
         armorDurabilityLost += o.armorDurabilityLost;
         armorDurabilityDealt += o.armorDurabilityDealt;
         lostItems.addAll(o.lostItems);
+        telemetry.absorb(o.telemetry);
     }
 }

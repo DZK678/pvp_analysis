@@ -41,6 +41,8 @@ final class Arena {
     final Map<UUID, List<ItemInfo>> gear = new HashMap<>();
     /** What a combat logger drops when killOnCombatLog kills them. */
     List<ItemInfo> loot = List.of();
+    /** Loadout, health and ping at the start of a fight; absent means unknown. */
+    final Map<UUID, PlayerSnapshot> starts = new HashMap<>();
     /** Not online when their session starts, so the snapshot only has the UUID as a name. */
     final Set<UUID> offline = new HashSet<>();
     final List<CombatSession> ended = new ArrayList<>();
@@ -50,10 +52,10 @@ final class Arena {
     Arena() {
         CombatCostTracker costs = new CombatCostTracker(() -> config);
         FightProcessor processor = new FightProcessor(costs, (id, name) ->
-                profiles.computeIfAbsent(id, k -> new PlayerProfile(k, name, config.eloStart)));
+                profiles.computeIfAbsent(id, k -> new PlayerProfile(k, name, config.eloStart)), "9.9.9");
         sessions = new CombatSessionManager(() -> config, new TechniqueDetector(() -> config),
                 id -> offline.contains(id) ? PlayerSnapshot.offline(id)
-                        : new PlayerSnapshot("p" + id.getLeastSignificantBits(), gear.getOrDefault(id, List.of())),
+                        : starts.containsKey(id) ? starts.get(id) : new PlayerSnapshot("p" + id.getLeastSignificantBits(), gear.getOrDefault(id, List.of())),
                 () -> millis, id -> loot, s -> {
         }, s -> {
             ended.add(s);

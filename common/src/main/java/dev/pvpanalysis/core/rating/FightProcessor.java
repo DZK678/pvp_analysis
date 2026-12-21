@@ -6,6 +6,7 @@ import dev.pvpanalysis.core.combat.FightValidator;
 import dev.pvpanalysis.core.combat.ParticipantState;
 import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.cost.CombatCostTracker;
+import dev.pvpanalysis.core.export.DatasetExporter;
 import dev.pvpanalysis.core.model.DebuffThrow;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.FightSample;
@@ -32,9 +33,18 @@ public final class FightProcessor {
     private final CombatCostTracker costs;
     private final BiFunction<UUID, String, PlayerProfile> profiles;
 
+    private final String modVersion;
+
     public FightProcessor(CombatCostTracker costs, BiFunction<UUID, String, PlayerProfile> profiles) {
+        this(costs, profiles, null);
+    }
+
+    /** @param modVersion written into every record; null when unknown */
+    public FightProcessor(CombatCostTracker costs, BiFunction<UUID, String, PlayerProfile> profiles,
+                          String modVersion) {
         this.costs = costs;
         this.profiles = profiles;
+        this.modVersion = modVersion;
     }
 
     public FightRecord process(CombatSession session, PvpConfig c, long nowMillis) {
@@ -51,7 +61,7 @@ public final class FightProcessor {
         for (ParticipantState p : session.participants()) scaling.put(p.uuid, scaling(session, p, byId, c));
         Map<UUID, Double> eloChange = eloChanges(session, validation.eloEligible(), byId, c, nowMillis);
 
-        FightRecord record = newRecord(session, validation, nowMillis);
+        FightRecord record = newRecord(session, validation, c, nowMillis);
         double totalDamage = totalDamage(session);
         for (ParticipantState p : session.participants()) {
             PlayerProfile profile = byId.get(p.uuid);
@@ -105,7 +115,7 @@ public final class FightProcessor {
             PlayerProfile profile = known.apply(p.uuid);
             byId.put(p.uuid, profile != null ? profile : new PlayerProfile(p.uuid, p.name, c.eloStart));
         }
-        FightRecord record = newRecord(session, FightValidator.validate(session, c), nowMillis);
+        FightRecord record = newRecord(session, FightValidator.validate(session, c), c, nowMillis);
         Map<UUID, FightSample> samples = new HashMap<>();
         double totalDamage = totalDamage(session);
         for (ParticipantState p : session.participants()) {
@@ -118,7 +128,8 @@ public final class FightProcessor {
         return new Spar(record, samples);
     }
 
-    private static FightRecord newRecord(CombatSession session, FightValidator.Result validation, long nowMillis) {
+    private FightRecord newRecord(CombatSession session, FightValidator.Result validation, PvpConfig c,
+                                  long nowMillis) {
         FightRecord record = new FightRecord();
         record.fightId = session.id;
         record.timestamp = nowMillis;
@@ -126,6 +137,12 @@ public final class FightProcessor {
         record.durationSeconds = session.durationSeconds();
         record.type = session.participants().size() == 2 ? "1v1" : "group";
         record.valid = !validation.eloEligible().isEmpty();
+        record.schemaVersion = FightRecord.SCHEMA_VERSION;
+        record.modVersion = modVersion;
+        record.balanceConfigHash = DatasetExporter.balanceHash(c);
+        record.endReason = session.endReason();
+        Double mspt = session.avgTickMillis();
+        record.avgMspt = mspt == null ? null : (int) Math.round(mspt);
         return record;
     }
 
@@ -241,6 +258,8 @@ public final class FightProcessor {
         r.consumedValue = round(costs.consumedValue(p.consumables, p.armorDurabilityLost));
         r.lostLoot = costs.priceLoot(p.lostItems);
         r.lostLootValue = round(costs.valueOf(p.lostItems));
+        p.telemetry.writeTo(r, s.startTick());
+        r.pearlsUsed = p.consumables.getOrDefault("minecraft:ender_pearl", 0);
         return r;
     }
 

@@ -26,7 +26,8 @@ public final class PvpAnalysisFabric implements ModInitializer {
     @Override
     public void onInitialize() {
         // Server events: on a client they only fire for its integrated server
-        ServerLifecycleEvents.SERVER_STARTING.register(CombatHooks::serverStarting);
+        ServerLifecycleEvents.SERVER_STARTING.register(server ->
+                CombatHooks.serverStarting(server, version(Constants.MOD_ID)));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> CombatHooks.serverStopping());
         ServerTickEvents.END_SERVER_TICK.register(CombatHooks::serverTick);
         CommandRegistrationCallback.EVENT.register((dispatcher, access, selection) ->

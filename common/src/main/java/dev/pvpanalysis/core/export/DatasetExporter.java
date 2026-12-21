@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  */
 public final class DatasetExporter {
     /** Raised when the layout of the file changes. */
-    private static final int DATASET_VERSION = 2;
+    private static final int DATASET_VERSION = 3;
     /** Elo goes out rounded to this step: an exact value is as good as a fingerprint against a leaderboard. */
     static final int ELO_STEP = 10;
     private static final List<String> ELO_FIELDS = List.of("elo_before", "elo_after");
@@ -85,12 +85,34 @@ public final class DatasetExporter {
         m.addProperty("minecraft_version", env.minecraftVersion());
         m.addProperty("time_unit", "ms since the first fight");
         m.addProperty("elo_step", ELO_STEP);
-        // Named as in the config file, so the block can be pasted into one
+        // Matches the fights judged by exactly these settings
+        m.addProperty("balance_config_hash", balanceHash(config));
+        m.add("config", balanceSettings(config));
+        return m;
+    }
+
+    /** Named as in the config file, so the block can be pasted into one. */
+    private static JsonObject balanceSettings(PvpConfig config) {
         JsonObject all = new Gson().toJsonTree(config).getAsJsonObject();
         JsonObject balance = new JsonObject();
         for (String key : BALANCE_SETTINGS) balance.add(key, all.get(key));
-        m.add("config", balance);
-        return m;
+        return balance;
+    }
+
+    /**
+     * The first 12 hex digits of the SHA-256 of {@link #BALANCE_SETTINGS}: fights with the same hash were judged by
+     * the same rules. Webhook, permission and other private settings do not change it, nor does the order of keys.
+     */
+    public static String balanceHash(PvpConfig config) {
+        String canonical = sorted(balanceSettings(config)).toString();
+        return HexFormat.of().formatHex(sha256().digest(canonical.getBytes(StandardCharsets.UTF_8))).substring(0, 12);
+    }
+
+    private static JsonElement sorted(JsonElement e) {
+        if (!e.isJsonObject()) return e;
+        JsonObject result = new JsonObject();
+        new TreeMap<>(e.getAsJsonObject().asMap()).forEach((k, v) -> result.add(k, sorted(v)));
+        return result;
     }
 
     /**
@@ -160,10 +182,14 @@ public final class DatasetExporter {
     }
 
     private static String hash(byte[] salt, String id) {
+        MessageDigest sha = sha256();
+        sha.update(salt);
+        return HexFormat.of().formatHex(sha.digest(id.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static MessageDigest sha256() {
         try {
-            MessageDigest sha = MessageDigest.getInstance("SHA-256");
-            sha.update(salt);
-            return HexFormat.of().formatHex(sha.digest(id.getBytes(StandardCharsets.UTF_8)));
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e); // every Java platform has SHA-256
         }

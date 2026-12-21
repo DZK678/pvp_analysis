@@ -7,7 +7,9 @@ import dev.pvpanalysis.core.combat.OpGearRule;
 import dev.pvpanalysis.core.combat.VoidReason;
 import dev.pvpanalysis.core.model.ArmorPiece;
 import dev.pvpanalysis.core.model.CobwebTrap;
+import dev.pvpanalysis.core.model.DamageBucket;
 import dev.pvpanalysis.core.model.DamageKind;
+import dev.pvpanalysis.core.model.DeathCause;
 import dev.pvpanalysis.core.model.DebuffThrow;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.Hit;
@@ -46,6 +48,8 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ThrownPotion;
 import net.minecraft.world.entity.vehicle.MinecartTNT;
@@ -92,6 +96,10 @@ public final class CombatHooks {
     private record Pose(double x, double z, float yaw, float pitch) {
     }
 
+    /** What dealt a player's damage, and with what. */
+    private record Blow(DamageKind kind, ItemStack weapon, boolean spear, boolean spearRaised) {
+    }
+
     /** A lingering debuff on the ground, with how often it applied its effects to each player. */
     private record DebuffCloud(UUID thrower, DebuffThrow debuff, Map<UUID, Integer> touched) {
     }
@@ -133,12 +141,12 @@ public final class CombatHooks {
 
     // ---- Lifecycle (called by loader adapters) ----
 
-    public static void serverStarting(MinecraftServer s) {
+    public static void serverStarting(MinecraftServer s, String modVersion) {
         server = s;
         try {
             core = new PvpAnalysis(s.getServerDirectory().resolve("config").resolve(Constants.MOD_ID + ".json"),
                     s.getServerDirectory().resolve(Constants.MOD_ID), System::currentTimeMillis,
-                    CombatHooks::snapshot, CombatHooks::killLogger, NOTIFIER);
+                    CombatHooks::snapshot, CombatHooks::killLogger, NOTIFIER, modVersion);
         } catch (Exception e) {
             core = null;
             Constants.LOG.error("PvP Analysis is disabled: data directory is not usable", e);
@@ -178,6 +186,9 @@ public final class CombatHooks {
                 if (ignored(p)) core.sessions.cancel(p.getUUID(), VoidReason.GAME_MODE);
             }
             trackCobwebs();
+            // The last tick that is over: this one is still being timed
+            long nanos = s.getTickTimesNanos()[Math.floorMod(s.getTickCount() - 1, s.getTickTimesNanos().length)];
+            if (nanos > 0) core.sessions.onServerTickTime(nanos / 1e6);
             core.tick(s.getTickCount());
             gone.keySet().removeIf(id -> !core.sessions.isAwaitingReturn(id));
         });
@@ -252,33 +263,76 @@ public final class CombatHooks {
             lastHurt.put(victim.getUUID(), core.sessions.now());
             ServerPlayer attacker = attackerOf(source);
             if (attacker == null || attacker == victim) {
+                // Not the death the mod deals to a combat logger
+                if (!killingLogger) {
+                    core.sessions.onEnvironmentDamage(victim.getUUID(), amount, attacker == victim);
+                    reportHealth(victim);
+                }
                 checkGear(victim, ItemStack.EMPTY); // a command may have dealt instant damage
                 return;
             }
             if (cancelledByGameMode(attacker, victim)) return;
-            DamageKind kind = kindOf(source);
-            ItemStack weapon = source.getWeaponItem();
-            // Backports may give spear hits a damage type of their own; thorns also come "directly" from a player
-            boolean byHand = kind == DamageKind.MELEE || kind == DamageKind.OTHER
-                    && source.getDirectEntity() == attacker && !source.is(DamageTypes.THORNS);
-            // A raised spear deals damage while it is being used, outside Player.attack. It may be in the offhand, and
-            // the damage source only ever names the main hand item
-            boolean spearRaised = byHand && swinging != attacker && attacker.isUsingItem()
-                    && isSpear(attacker.getUseItem());
-            if (spearRaised) weapon = attacker.getUseItem();
-            ItemStack held = weapon != null ? weapon : attacker.getMainHandItem();
-            boolean spear = byHand && isSpear(held);
-            if (spear) kind = DamageKind.MELEE;
-            if (weapon == null) weapon = kind == DamageKind.MELEE ? held : ItemStack.EMPTY;
+            Blow blow = blow(source, attacker);
+            DamageKind kind = blow.kind();
+            ItemStack weapon = blow.weapon();
+            boolean spear = blow.spear();
+            boolean spearRaised = blow.spearRaised();
             double charge = kind == DamageKind.MELEE && swinging == attacker ? swingCharge : Double.NaN;
             if (attacker.isFallFlying()) core.sessions.onGliding(attacker.getUUID());
             core.sessions.onHit(new Hit(attacker.getUUID(), victim.getUUID(), amount, kind,
                     ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear, charge,
                     swinging == attacker && swingSprint, spear, spearRaised,
                     spear ? reach(attacker, victim) : 0, spear ? closingSpeed(attacker, victim) : 0));
+            reportHealth(victim);
             // Not left to the next tick: a killing blow drops the victim's gear
             checkGear(attacker, weapon);
             checkGear(victim, ItemStack.EMPTY);
+        });
+    }
+
+    /** Classifies a hit by another player; used for the hit itself and again when it kills. */
+    private static Blow blow(DamageSource source, ServerPlayer attacker) {
+        DamageKind kind = kindOf(source);
+        ItemStack weapon = source.getWeaponItem();
+        // Backports may give spear hits a damage type of their own; thorns also come "directly" from a player
+        boolean byHand = kind == DamageKind.MELEE || kind == DamageKind.OTHER
+                && source.getDirectEntity() == attacker && !source.is(DamageTypes.THORNS);
+        // A raised spear deals damage while it is being used, outside Player.attack. It may be in the offhand, and
+        // the damage source only ever names the main hand item
+        boolean spearRaised = byHand && swinging != attacker && attacker.isUsingItem()
+                && isSpear(attacker.getUseItem());
+        if (spearRaised) weapon = attacker.getUseItem();
+        ItemStack held = weapon != null ? weapon : attacker.getMainHandItem();
+        boolean spear = byHand && isSpear(held);
+        if (spear) kind = DamageKind.MELEE;
+        if (weapon == null) weapon = kind == DamageKind.MELEE ? held : ItemStack.EMPTY;
+        return new Blow(kind, weapon, spear, spearRaised);
+    }
+
+    private static DeathCause deathCause(DamageSource source, ServerPlayer victim, ServerPlayer attacker) {
+        if (source.is(DamageTypes.FELL_OUT_OF_WORLD)) return DeathCause.VOID;
+        if (attacker == victim) return DeathCause.SELF;
+        if (source.is(DamageTypeTags.IS_EXPLOSION)) return DeathCause.EXPLOSION;
+        Entity direct = source.getDirectEntity();
+        if (direct instanceof Projectile) return DeathCause.PROJECTILE;
+        if (source.is(DamageTypeTags.IS_FALL)) return DeathCause.FALL;
+        if (source.is(DamageTypeTags.IS_FIRE) || source.is(DamageTypes.LAVA)) return DeathCause.FIRE_LAVA;
+        Entity by = source.getEntity();
+        if (by instanceof LivingEntity && !(by instanceof Player)) return DeathCause.MOB;
+        if (by instanceof ServerPlayer && direct == by && !source.is(DamageTypes.THORNS)) {
+            return DeathCause.PLAYER_MELEE;
+        }
+        return DeathCause.OTHER;
+    }
+
+    private static void reportHealth(ServerPlayer player) {
+        // At 0 a totem or the death follows, and each reports for itself
+        if (player.getHealth() > 0) core.sessions.onHealth(player.getUUID(), healthFraction(player));
+    }
+
+    public static void anchorCharged(ServerPlayer player) {
+        guard(() -> {
+            if (!ignored(player)) core.sessions.onAnchorCharged(player.getUUID());
         });
     }
 
@@ -305,6 +359,7 @@ public final class CombatHooks {
             // The popped totem is already gone. One still in the other hand leaves nothing to re-totem
             core.sessions.onTotemPop(player.getUUID(), uuid(attackerOf(source)),
                     !holdsTotem(player) && hasTotem(player));
+            reportHealth(player);
         });
     }
 
@@ -392,7 +447,14 @@ public final class CombatHooks {
                 return;
             }
             if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) core.sessions.onUnstoppableDeath(player.getUUID());
-            core.sessions.onDeath(player.getUUID(), uuid(attackerOf(source)), droppableItems(player));
+            ServerPlayer attacker = attackerOf(source);
+            DamageBucket killingBlow = null;
+            if (attacker != null && attacker != player) {
+                Blow blow = blow(source, attacker);
+                killingBlow = DamageBucket.of(blow.kind(), ItemConverter.convert(blow.weapon(), null), blow.spear());
+            }
+            core.sessions.onDeath(player.getUUID(), uuid(attacker), droppableItems(player),
+                    deathCause(source, player, attacker), killingBlow);
         });
     }
 
@@ -434,6 +496,13 @@ public final class CombatHooks {
             guard(() -> {
                 if (!ignored(thrower) && core.sessions.isInCombat(thrower.getUUID())
                         && DebuffPotions.isDebuff(DebuffPotions.effects(potion.getItem()))) debuffPotions.add(potion);
+            });
+        }
+        // Only a player's right click brings a crystal during useItemOn
+        ServerPlayer placer = interacting;
+        if (entity instanceof EndCrystal && placer != null) {
+            guard(() -> {
+                if (!ignored(placer)) core.sessions.onCrystalPlaced(placer.getUUID());
             });
         }
         // Placed by hand on a rail: useItemOn is still running
@@ -614,7 +683,7 @@ public final class CombatHooks {
         });
     }
 
-    /** The shield and the axe within reach, and the spare totem after a pop. */
+    /** The shield and the axe within reach, health and latency, and the spare totem after a pop. */
     private static void trackKit(ServerPlayer p) {
         UUID id = p.getUUID();
         if (!core.sessions.isInCombat(id)) return;
@@ -626,6 +695,7 @@ public final class CombatHooks {
             axe |= isAxe(inventory.getItem(i));
         }
         core.sessions.onKit(id, shield, axe);
+        if (p.isAlive()) core.sessions.onVitals(id, healthFraction(p), p.connection.latency());
         if (p.isAlive() && core.sessions.awaitsRetotem(id) && holdsTotem(p)) core.sessions.onTotemEquipped(id);
     }
 
