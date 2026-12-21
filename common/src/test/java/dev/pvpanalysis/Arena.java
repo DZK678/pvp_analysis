@@ -17,8 +17,10 @@ import dev.pvpanalysis.core.technique.TechniqueDetector;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Simulated server: scripted events with a controllable tick and wall clock. */
@@ -39,6 +41,8 @@ final class Arena {
     final Map<UUID, List<ItemInfo>> gear = new HashMap<>();
     /** What a combat logger drops when killOnCombatLog kills them. */
     List<ItemInfo> loot = List.of();
+    /** Not online when their session starts, so the snapshot only has the UUID as a name. */
+    final Set<UUID> offline = new HashSet<>();
     final List<CombatSession> ended = new ArrayList<>();
     final List<FightRecord> records = new ArrayList<>();
     final CombatSessionManager sessions;
@@ -48,7 +52,8 @@ final class Arena {
         FightProcessor processor = new FightProcessor(costs, (id, name) ->
                 profiles.computeIfAbsent(id, k -> new PlayerProfile(k, name, config.eloStart)));
         sessions = new CombatSessionManager(() -> config, new TechniqueDetector(() -> config),
-                id -> new PlayerSnapshot("p" + id.getLeastSignificantBits(), gear.getOrDefault(id, List.of())),
+                id -> offline.contains(id) ? PlayerSnapshot.offline(id)
+                        : new PlayerSnapshot("p" + id.getLeastSignificantBits(), gear.getOrDefault(id, List.of())),
                 () -> millis, id -> loot, s -> {
         }, s -> {
             ended.add(s);

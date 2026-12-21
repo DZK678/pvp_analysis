@@ -39,8 +39,12 @@ subprojects {
                 mod_name         : mod_name,
                 mod_version      : mod_version,
                 mod_description  : mod_description,
+                mod_authors      : mod_authors,
+                mod_url          : mod_url,
                 minecraft_version: minecraft_version,
-                neoforge_version : neoforge_version
+                neoforge_version : neoforge_version,
+                neoforge_min_version  : neoforge_min_version,
+                fabric_api_min_version: fabric_api_min_version
         ]
         inputs.properties(props)
         filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml']) {

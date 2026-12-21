@@ -13,7 +13,7 @@
   "screen.pvp_analysis.dossier.insights": "Performance Insights",
   "screen.pvp_analysis.dossier.strengths": "Strengths",
   "screen.pvp_analysis.dossier.strength": "✔ %s: %s (+%s)",
-  "screen.pvp_analysis.dossier.weaknesses": "Weaknesses (target %s)",
+  "screen.pvp_analysis.dossier.weaknesses": "Top weaknesses, up to 3 (target %s)",
   "screen.pvp_analysis.dossier.weakness": "✘ %s: %s → %s (−%s)",
   "screen.pvp_analysis.dossier.recommendations": "Recommendations",
   "screen.pvp_analysis.dossier.na": "N/A",

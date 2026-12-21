@@ -91,7 +91,7 @@ public record DossierView(
                 r.nextTier == null ? null : r.nextTier.name(), r.targetTier.name(), round3(progress),
                 r.pointsToNextTier, round(p.skill), round(p.elo), round(p.peakElo),
                 p.validFights, p.wins, p.losses, p.draws, r.targetTier.threshold(c) / 1000.0,
-                p.style.tags().stream().map(Texts::styleTag).toList(), metrics(p, r.targetTier.threshold(c) / 1000.0, c),
+                p.style.tags().stream().map(Texts::styleTag).toList(), metrics(p, c),
                 r.strengths.stream().map(DossierView::insight).toList(),
                 r.weaknesses.stream().map(DossierView::insight).toList(),
                 List.copyOf(r.advice));
@@ -102,14 +102,16 @@ public record DossierView(
                 m.valueText, m.targetText, m.gapText);
     }
 
-    private static List<Metric> metrics(PlayerProfile p, double targetScore, PvpConfig c) {
+    private static List<Metric> metrics(PlayerProfile p, PvpConfig c) {
         List<FightSample> window = SkillCalculator.window(p.samples, c);
         List<Metric> out = new ArrayList<>();
         out.add(review(ReviewMetric.DAMAGE_RATIO, window, c));
         out.add(review(ReviewMetric.ATTACK_CHARGE, window, c));
         Double crits = FightProcessor.weightedMean(window, f -> f.critRate, f -> 1);
+        // Informational, like the other parts of Mechanics: crits are no review metric, so a bar on their own scale
+        // could be red with no weakness behind it
         out.add(new Metric("crit_rate", Texts.METRIC_CRIT_RATE.of(), crits == null ? null : Msg.literal(pct(crits)),
-                critScore(window, targetScore), List.of()));
+                null, List.of()));
         out.add(review(ReviewMetric.DEFENSE, window, c));
         int parries = p.techniqueTotals.getOrDefault("shield_parry", 0);
         out.add(new Metric("shield_parries", Texts.METRIC_SHIELD_PARRIES.of(),
@@ -122,18 +124,6 @@ public record DossierView(
         out.add(techniques("mace_techniques", Texts.METRIC_MACE, MACE_TECHNIQUES, p.techniqueTotals));
         out.add(techniques("spear_techniques", Texts.METRIC_SPEAR, SPEAR_TECHNIQUES, p.techniqueTotals));
         return out;
-    }
-
-    /**
-     * Crits as Mechanics sees them. Null, so without a bar or a colour, when they are below the target but strong
-     * combos carry the style: the weaker style is no failure, and the review does not call it one either.
-     */
-    private static Double critScore(List<FightSample> window, double targetScore) {
-        if (window.isEmpty()) return null;
-        double crits = PlayerReviewAnalyzer.critStyle(window);
-        double combos = PlayerReviewAnalyzer.comboStyle(window);
-        boolean carriedByCombos = combos >= PlayerReviewAnalyzer.STRONG_STYLE && combos > crits;
-        return carriedByCombos && crits < targetScore ? null : round3(crits);
     }
 
     private static Metric review(ReviewMetric m, List<FightSample> window, PvpConfig c) {

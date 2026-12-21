@@ -104,18 +104,17 @@ class OpenDossierPayloadTest {
     }
 
     @Test
-    void critsAreNotAFailureForAComboFighter() {
-        DossierView.Metric crits = metric(view(stylist(0.15, 0.4, 0.9)), "crit_rate");
-        assertEquals("15%", crits.value().english());
-        assertNull(crits.score(), "no bar, so nothing to paint red");
-        assertEquals(0.4, metric(view(stylist(0.15, 0.4, 0.5)), "crit_rate").score(), 1e-9, "no strong style yet");
-    }
-
-    @Test
-    void critsAreScoredLikeInMechanics() {
-        assertEquals(0.75, metric(view(stylist(0.3, 0.75, 0.2)), "crit_rate").score(), 1e-9);
-        assertEquals(0.75, metric(view(stylist(0.3, null, null)), "crit_rate").score(), 1e-9, "a fight from before");
-        assertEquals(0.95, metric(view(stylist(0.5, 0.95, 1.0)), "crit_rate").score(), 1e-9, "good at both");
+    void critsAreAlwaysNeutral() {
+        // Crits are an informational part of Mechanics, never a review metric: no bar on a scale of their own
+        DossierView.Metric combo = metric(view(stylist(0.15, 0.4, 0.9)), "crit_rate");
+        assertEquals("15%", combo.value().english());
+        assertNull(combo.score(), "a combo fighter");
+        assertNull(metric(view(stylist(0.15, 0.4, 0.5)), "crit_rate").score(), "below the target");
+        assertNull(metric(view(stylist(0.3, 0.75, 0.2)), "crit_rate").score(), "a crit fighter");
+        assertNull(metric(view(stylist(0.5, 0.95, 1.0)), "crit_rate").score(), "good at both");
+        DossierView.Metric old = metric(view(stylist(0.3, null, null)), "crit_rate");
+        assertTrue(old.measured(), "a fight from before still shows its value");
+        assertNull(old.score());
     }
 
     /** Skill 600, so the review targets HT3 (0.71). */

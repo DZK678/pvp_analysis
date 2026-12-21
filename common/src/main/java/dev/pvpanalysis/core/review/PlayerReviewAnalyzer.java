@@ -23,7 +23,7 @@ import java.util.function.Function;
  */
 public final class PlayerReviewAnalyzer {
     static final int MAX_STRENGTHS = 2;
-    static final int MAX_WEAKNESSES = 3;
+    public static final int MAX_WEAKNESSES = 3;
 
     private PlayerReviewAnalyzer() {
     }

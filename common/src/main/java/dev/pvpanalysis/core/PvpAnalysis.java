@@ -31,6 +31,7 @@ import dev.pvpanalysis.core.text.Texts;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -42,6 +43,8 @@ import java.util.stream.Collectors;
 
 /** Wires the whole mod together for one running server. */
 public final class PvpAnalysis {
+    static final Duration WEBHOOK_SHUTDOWN_WAIT = Duration.ofSeconds(5);
+
     private static final long DAY = 86_400_000L;
     private static final int DECAY_INTERVAL_TICKS = 20 * 60 * 10;
 
@@ -92,6 +95,8 @@ public final class PvpAnalysis {
         sessions.closeAll();
         spars.clear();
         storage.close();
+        // The fights closed just above may still be on their way
+        webhook.awaitIdle(WEBHOOK_SHUTDOWN_WAIT);
     }
 
     /** @return an error message, or null on success */

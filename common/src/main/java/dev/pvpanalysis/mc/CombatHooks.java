@@ -689,7 +689,7 @@ public final class CombatHooks {
 
     private static PlayerSnapshot snapshot(UUID id) {
         ServerPlayer p = server.getPlayerList().getPlayer(id);
-        return p == null ? new PlayerSnapshot(id.toString(), List.of()) : ItemConverter.snapshot(p);
+        return p == null ? PlayerSnapshot.offline(id) : ItemConverter.snapshot(p);
     }
 
     /** Chat to online players; everything sent to someone else is dropped. */
