@@ -48,13 +48,13 @@ All server text is sent as translation keys with an English fallback. Vanilla cl
 | `/pvp menu [player]` | Own: everyone, others: OP | Opens the dossier menu: custom screen with the mod, chest menu without. See [Dossier menu](#dossier-menu) |
 | `/pvp top [skill\|elo]` | Everyone | Leaderboard with tiers (requires 5 valid fights) |
 | `/pvp last [player]` | Own: everyone, others: OP | Breakdown of the last fight |
-| `/pvp losses [player] [24h\|7d\|30d]` | Own: everyone, others: OP | Resources spent and loot lost |
+| `/pvp losses [player] [24h\|7d\|30d]` | Own: everyone, others: OP | Resources spent and loot lost; any `<N>h` or `<N>d` works |
 | `/pvp spar [player]` | Everyone | Asks a player to spar, or shows the running spar and open requests. See [Sparring](#sparring) |
 | `/pvp spar accept\|decline [player]` | Everyone | Answers a request; the name is only needed when there are several |
 | `/pvp spar off` | Everyone | Ends the spar for both players |
-| `/pvp dossier <player> [7d\|30d]` | OP | Saves a JSON dossier and sends it to the webhook, if enabled |
+| `/pvp dossier <player> [7d\|30d]` | OP | Saves a JSON dossier and sends it to the webhook, if enabled; whole days only (`<N>d`) |
 | `/pvp export-dataset` | OP | Saves an anonymous copy of the fight history. See [Sharing a dataset](#sharing-a-dataset) |
-| `/pvp config [key] [value]` | OP | Shows or changes settings without a restart |
+| `/pvp config [key] [value]` | OP | Shows or changes settings without a restart; with no key, lists every setting |
 | `/pvp reset <player>` | OP | Starts one player over, online or offline, by name or UUID. See [Resetting statistics](#resetting-statistics) |
 | `/pvp reset all` | OP | Starts everyone over after a confirmation; the old data goes to a backup folder |
 
@@ -62,7 +62,7 @@ Use `commandPermissionLevel` (default `0`) and `viewOthersPermissionLevel` (defa
 
 ## Configuration
 
-Settings are stored in `config/pvp_analysis.json`. Changes made with `/pvp config` apply immediately, even to fights in progress. Use dots for nested keys, and quote keys that contain `:`:
+Settings are stored in `config/pvp_analysis.json`. Run `/pvp config` with no arguments for the full list of keys and their current values; this section only covers the main ones. Changes made with `/pvp config` apply immediately, even to fights in progress. Use dots for nested keys, and quote keys that contain `:`:
 
 ```
 /pvp config combatTimeoutSeconds 40
@@ -197,8 +197,8 @@ Metrics are averaged over the Skill Score window. A metric that no fight in the 
 
 `/pvp menu [player]` shows the same data as `/pvp stats` and `/pvp review` in one window. Players can also click **[Open menu]** under the output of those two commands. What opens depends on the client:
 
-- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the tier ladder `LT6 → … → HT1` with your tier highlighted and a bar showing progress to the next one. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. The right column has strengths, weaknesses with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it.
-- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (weaknesses), book (tips). A green name means the metric is at the target tier, red means below, yellow means not scored, grey means no data. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
+- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the tier ladder `LT6 → … → HT1` with your tier highlighted and a bar showing progress to the next one. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. Crits and shield parries have no bar: they are informational parts of Mechanics, not review metrics. The right column has strengths, the three biggest weaknesses at most with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it.
+- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits, informational, never coloured), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (top weaknesses, up to three), book (tips). A green name means the metric is at the target tier, red means below, yellow means not scored, grey means no data. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
 
 **Open PvP dossier** opens your own dossier with a key. It's unbound by default; set it in *Options → Controls → Key Binds → PvP Analysis*. It needs the same permission as `/pvp menu` and works once a second at most.
 
@@ -334,10 +334,15 @@ Real fights are the best way to calibrate the formulas. If you'd like to help, r
 
 - Names are removed. UUIDs become `p_001`, `p_002` and so on: the same player keeps the same pseudonym within one file, but gets a new random one in the next export.
 - Fight ids are replaced with numbers, and times count from the first fight instead of showing the real date.
-- The first line holds the mod, loader and Minecraft versions, the export date and the current balance settings. Permissions and the webhook URL and token are left out.
+- `elo_before` and `elo_after` are rounded to the nearest 10, so they can't be matched against a leaderboard. `fights_history.jsonl` keeps the exact values.
+- The first line holds the mod, loader and Minecraft versions, the export day (`YYYY-MM-DD`, UTC) and the current balance settings. Permissions and the webhook URL and token are left out.
 - All fights in `fights_history.jsonl` are included, also invalid ones and those from before a `/pvp reset <player>`.
 
 Fight statistics stay exact, so someone who already has your history or webhook data could match fights by their numbers.
+
+Item ids are kept as they are, in `gear`, `consumables`, `lost_loot` and the `itemValues` of the metadata. Ids from other mods (`somemod:ruby_sword`) tell what your server runs; look through the file if that matters to you.
+
+**For analysis:** `style`, `skill_after` and `tier` are computed from the fight itself and the fights before it. Don't use them as features to predict a fight's outcome; that leaks the answer into the input.
 
 ## JSON and webhook integration
 
@@ -391,7 +396,9 @@ The webhook is off by default. To enable it:
 /pvp config webhook.enabled true
 ```
 
-The mod sends valid fights and exported dossiers as JSON `POST` requests. If a token is set, it is sent as `Authorization: Bearer <token>`. Network errors, HTTP 429 and 5xx responses are retried, up to three attempts in total.
+The mod sends valid fights and exported dossiers as JSON `POST` requests. If a token is set, it is sent as `Authorization: Bearer <token>`. Network errors, HTTP 429 and 5xx responses are retried, up to three attempts in total. On shutdown the server waits up to 5 seconds for requests still in flight.
+
+`/pvp config` and the server log show only the scheme and host of `webhook.url` (`https://discord.com/***`), so a token in the path or query never reaches chat or `latest.log`.
 
 ```json
 {"event": "fight_finished", "schema_version": 1, "sent_at": 0, "fight": {}}
