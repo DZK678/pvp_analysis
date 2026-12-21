@@ -10,6 +10,8 @@ import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.storage.FileUtil;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -133,7 +135,26 @@ public final class ConfigManager {
         }
         if (value == null || !value.isJsonPrimitive()) return null;
         if (key.equals("webhook.token")) return value.getAsString().isEmpty() ? "(empty)" : "********";
+        if (key.equals("webhook.url")) return maskUrl(value.getAsString());
         return value.getAsString();
+    }
+
+    /**
+     * A webhook URL with only the scheme and host left, for chat and logs: a Discord-style webhook carries its secret
+     * in the path ({@code https://discord.com/api/webhooks/<id>/<token>}), others in the query.
+     */
+    public static String maskUrl(String url) {
+        if (url == null || url.isBlank()) return "(empty)";
+        try {
+            URI uri = new URI(url.trim());
+            if (uri.getScheme() == null || uri.getHost() == null) return "***";
+            String origin = uri.getScheme() + "://" + uri.getHost() + (uri.getPort() >= 0 ? ":" + uri.getPort() : "");
+            boolean secretPart = (uri.getRawPath() != null && !uri.getRawPath().isEmpty() && !uri.getRawPath().equals("/"))
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null || uri.getRawUserInfo() != null;
+            return secretPart ? origin + "/***" : origin;
+        } catch (URISyntaxException e) {
+            return "***";
+        }
     }
 
     /**

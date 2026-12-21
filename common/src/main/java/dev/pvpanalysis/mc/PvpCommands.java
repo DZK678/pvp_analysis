@@ -55,6 +55,10 @@ public final class PvpCommands {
     private static final int OP_LEVEL = 2;
     private static final long HISTORY_COOLDOWN_MILLIS = 1000;
     private static final Pattern PERIOD = Pattern.compile("(\\d{1,3})([hd])");
+    /** Suggested and named in the error; any other {@code <N>h} / {@code <N>d} works too. */
+    static final List<String> LOSS_PERIODS = List.of("24h", "7d", "30d");
+    /** Whole days only. */
+    static final List<String> DOSSIER_PERIODS = List.of("7d", "30d");
     private static final Cooldown<ServerPlayer> HISTORY_QUERIES = new Cooldown<>(HISTORY_COOLDOWN_MILLIS);
 
     private record Period(String label, long millis) {
@@ -91,7 +95,7 @@ public final class PvpCommands {
                         .then(playerArg()
                                 .executes(c -> PERIOD.matcher(word(c, "player")).matches()
                                         ? losses(c, null, word(c, "player")) : losses(c, word(c, "player"), "7d"))
-                                .then(periodArg().executes(c -> losses(c, word(c, "player"), word(c, "period"))))))
+                                .then(periodArg(LOSS_PERIODS).executes(c -> losses(c, word(c, "player"), word(c, "period"))))))
                 .then(literal("spar")
                         .executes(c -> spar(c, PvpCommands::sparStatus))
                         .then(literal("accept")
@@ -110,7 +114,7 @@ public final class PvpCommands {
                 .then(literal("dossier").requires(s -> s.hasPermission(OP_LEVEL))
                         .then(playerArg()
                                 .executes(c -> dossier(c, "30d"))
-                                .then(periodArg().executes(c -> dossier(c, word(c, "period"))))))
+                                .then(periodArg(DOSSIER_PERIODS).executes(c -> dossier(c, word(c, "period"))))))
                 .then(literal("export-dataset").requires(s -> s.hasPermission(OP_LEVEL))
                         .executes(c -> exportDataset(c.getSource(), environment)))
                 .then(literal("config").requires(s -> s.hasPermission(OP_LEVEL))
@@ -149,9 +153,9 @@ public final class PvpCommands {
                         ? core().storage.profiles().stream().map(p -> p.name).toList() : List.of(), b));
     }
 
-    private static RequiredArgumentBuilder<CommandSourceStack, String> periodArg() {
+    private static RequiredArgumentBuilder<CommandSourceStack, String> periodArg(List<String> suggestions) {
         return argument("period", StringArgumentType.word())
-                .suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("24h", "7d", "30d"), b));
+                .suggests((c, b) -> SharedSuggestionProvider.suggest(suggestions, b));
     }
 
     private static String word(CommandContext<CommandSourceStack> c, String name) {
@@ -167,9 +171,12 @@ public final class PvpCommands {
         CommandSourceStack s = c.getSource();
         ServerPlayer self = s.getPlayer();
         if (name == null && self == null) return fail(s, Texts.NEED_PLAYER.of());
-        boolean own = name == null || self != null && name.equalsIgnoreCase(self.getScoreboardName());
+        // By name or UUID; one's own profile also under an old name or the UUID, so a rename locks nobody out
+        PlayerProfile target = name == null ? null : core().storage.find(name);
+        boolean own = name == null || self != null && (name.equalsIgnoreCase(self.getScoreboardName())
+                || target != null && target.uuid.equals(self.getUUID()));
         if (!own && !mayViewOthers(s)) return fail(s, Texts.NO_PERMISSION.of());
-        PlayerProfile p = own ? core().storage.profile(self.getUUID()) : core().storage.findByName(name);
+        PlayerProfile p = own ? core().storage.profile(self.getUUID()) : target;
         return p == null ? fail(s, Texts.NO_DATA.of()) : action.run(s, p);
     }
 
@@ -216,9 +223,18 @@ public final class PvpCommands {
 
     /** A clickable line that opens the dossier menu; only for players, the console cannot open menus. */
     private static void menuButton(CommandSourceStack s, PlayerProfile p) {
-        if (s.getPlayer() == null) return;
-        String command = "/pvp menu " + p.name;
+        ServerPlayer viewer = s.getPlayer();
+        if (viewer == null) return;
+        String command = menuCommand(viewer.getUUID(), p);
         s.sendSuccess(() -> Chat.button(Texts.OPEN_MENU.of(), command, ChatFormatting.GREEN), false);
+    }
+
+    /**
+     * The command behind the menu button. One's own dossier needs no argument (and so no {@code viewOthers}); another
+     * player's goes by UUID, because the stored name is stale after a rename.
+     */
+    static String menuCommand(UUID viewer, PlayerProfile p) {
+        return p.uuid.equals(viewer) ? "/pvp menu" : "/pvp menu " + p.uuid;
     }
 
     private static int top(CommandContext<CommandSourceStack> c, boolean byElo) {
@@ -334,7 +350,7 @@ public final class PvpCommands {
 
     private static int losses(CommandContext<CommandSourceStack> c, String name, String periodText) {
         Period period = parsePeriod(periodText);
-        if (period == null) return fail(c.getSource(), Texts.PERIOD.of("24h, 7d, 30d"));
+        if (period == null) return fail(c.getSource(), Texts.PERIOD.of(String.join(", ", LOSS_PERIODS)));
         return withPlayer(c, name, (s, profile) -> {
             long since = System.currentTimeMillis() - period.millis;
             return history(s, () -> core().storage.fightsSince(profile.uuid, since), fights -> {
@@ -352,8 +368,9 @@ public final class PvpCommands {
     }
 
     private static int dossier(CommandContext<CommandSourceStack> c, String periodText) {
-        Period period = parsePeriod(periodText);
-        if (period == null) return fail(c.getSource(), Texts.PERIOD.of("7d, 30d"));
+        // A dossier covers whole days (dossiers/<uuid>_<N>d.json), so hours are refused rather than rounded up
+        Period period = periodText.endsWith("d") ? parsePeriod(periodText) : null;
+        if (period == null) return fail(c.getSource(), Texts.PERIOD.of(String.join(", ", DOSSIER_PERIODS)));
         return withPlayer(c, word(c, "player"), (s, profile) -> history(s,
                 () -> core().exportDossier(profile, period.days()), file -> line(s, Texts.DOSSIER.of(), lit(file.toString()))));
     }

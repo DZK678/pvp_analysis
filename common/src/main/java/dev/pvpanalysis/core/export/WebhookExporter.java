@@ -3,6 +3,7 @@ package dev.pvpanalysis.core.export;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.pvpanalysis.Constants;
+import dev.pvpanalysis.core.config.ConfigManager;
 import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.storage.StorageManager;
@@ -61,10 +62,40 @@ public final class WebhookExporter {
             if (!w.token.isEmpty()) request.header("Authorization", "Bearer " + w.token);
             result = attempt(request.build(), 1);
         } catch (RuntimeException e) {
-            Constants.LOG.warn("Webhook request is invalid: {}", e.getMessage());
+            // Not e.getMessage(): URI errors quote the whole URL, token included
+            Constants.LOG.warn("Webhook request is invalid ({}, url {})", e.getClass().getSimpleName(),
+                    ConfigManager.maskUrl(w.url));
             result = CompletableFuture.completedFuture(false);
         }
         return result.whenComplete((ok, error) -> inFlight.decrementAndGet());
+    }
+
+    /** Requests that have started and not finished yet, retries included. */
+    public int inFlight() {
+        return inFlight.get();
+    }
+
+    /**
+     * Waits until no request is in flight, at most {@code timeout}; for server shutdown, so the last fights still
+     * reach the receiver.
+     *
+     * @return true when everything finished in time
+     */
+    public boolean awaitIdle(Duration timeout) {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (inFlight.get() > 0) {
+            if (System.nanoTime() >= deadline) {
+                Constants.LOG.warn("Webhook still had {} request(s) in flight at shutdown", inFlight.get());
+                return false;
+            }
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
     }
 
     private CompletableFuture<Boolean> attempt(HttpRequest request, int number) {

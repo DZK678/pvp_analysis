@@ -188,7 +188,8 @@ class DatasetExporterTest {
         assertEquals("fabric", m.get("loader").getAsString());
         assertEquals("0.16.14", m.get("loader_version").getAsString());
         assertEquals("1.21.1", m.get("minecraft_version").getAsString());
-        assertEquals("2023-11-14T22:13:20Z", m.get("exported_at").getAsString());
+        assertEquals("2023-11-14", m.get("exported_at").getAsString(), "the day only, not the moment");
+        assertEquals(10, m.get("elo_step").getAsInt());
         assertEquals(1, m.get("fights").getAsInt());
         assertEquals(2, m.get("players").getAsInt());
         JsonObject c = m.getAsJsonObject("config");
@@ -233,6 +234,30 @@ class DatasetExporterTest {
         DatasetExporter.Result r = DatasetExporter.export(history, size, dir.resolve("out.jsonl"), new JsonObject());
         assertEquals(1, r.fights());
         assertEquals(2, lines(r).size());
+    }
+
+    @Test
+    void eloIsRoundedInTheExportOnly() throws Exception {
+        FightRecord f = fight(A, B, NOW);
+        f.participants.get(0).eloBefore = 1013.7;
+        f.participants.get(0).eloAfter = 1026.2;
+        f.participants.get(1).eloBefore = 984.99;
+        f.participants.get(1).eloAfter = 975.0;
+        storage.append(f);
+        JsonObject fight = lines(export()).get(1);
+        assertEquals(1010, player(fight, 0).get("elo_before").getAsDouble());
+        assertEquals(1030, player(fight, 0).get("elo_after").getAsDouble());
+        assertEquals(980, player(fight, 1).get("elo_before").getAsDouble());
+        assertEquals(980, player(fight, 1).get("elo_after").getAsDouble(), "a half rounds up");
+        String history = Files.readString(dir.resolve("fights_history.jsonl"));
+        assertTrue(history.contains("1013.7") && history.contains("1026.2"), "the local history stays exact");
+    }
+
+    @Test
+    void roundElo() {
+        assertEquals(1000, DatasetExporter.roundElo(1004.99));
+        assertEquals(1010, DatasetExporter.roundElo(1005));
+        assertEquals(0, DatasetExporter.roundElo(-4));
     }
 
     @Test

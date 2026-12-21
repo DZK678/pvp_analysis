@@ -336,6 +336,8 @@ class CostAndStorageTest {
         assertNotNull(config.set("combatLogMinDamage", "-1"));
         assertNull(config.set("webhook.token", "secret"));
         assertEquals("********", config.display("webhook.token"));
+        assertNull(config.set("webhook.url", "https://discord.com/api/webhooks/123/s3cr3t-T0ken?wait=true"));
+        assertEquals("https://discord.com/***", config.display("webhook.url"), "the token is in the path");
 
         ConfigManager reloaded = new ConfigManager(file);
         reloaded.load();
@@ -454,5 +456,16 @@ class CostAndStorageTest {
         } finally {
             http.stop(0);
         }
+    }
+
+    @Test
+    void webhookUrlIsMaskedToSchemeAndHost() {
+        assertEquals("(empty)", ConfigManager.maskUrl(""));
+        assertEquals("https://discord.com/***", ConfigManager.maskUrl("https://discord.com/api/webhooks/1/abc"));
+        assertEquals("http://localhost:8080/***", ConfigManager.maskUrl("http://localhost:8080/hook?token=abc"));
+        assertEquals("https://bot.example/***", ConfigManager.maskUrl("https://user:pass@bot.example"));
+        assertEquals("https://bot.example", ConfigManager.maskUrl("https://bot.example/"));
+        assertEquals("***", ConfigManager.maskUrl("https://exa mple.com/secret"), "unparsable: nothing shown");
+        assertEquals("***", ConfigManager.maskUrl("not a url"));
     }
 }

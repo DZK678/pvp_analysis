@@ -252,20 +252,20 @@ public final class PvpDossierScreen extends Screen {
         int startY = y;
         x += 5;
         Component none = Component.literal("—");
-        y = section(g, x, y, Component.translatable("screen.pvp_analysis.dossier.strengths"), GREEN);
+        y = section(g, x, y, width, Component.translatable("screen.pvp_analysis.dossier.strengths"), GREEN);
         if (view.strengths().isEmpty()) y = wrapped(g, x, y, width, none, MUTED);
         for (DossierView.Insight i : view.strengths()) {
             y = wrapped(g, x, y, width, Component.translatable("screen.pvp_analysis.dossier.strength",
                     Chat.of(i.label()), Chat.of(i.value()), Chat.of(i.gap())), TEXT);
         }
-        y = section(g, x, y + 4, Component.translatable("screen.pvp_analysis.dossier.weaknesses",
+        y = section(g, x, y + 4, width, Component.translatable("screen.pvp_analysis.dossier.weaknesses",
                 view.targetTier()), RED);
         if (view.weaknesses().isEmpty()) y = wrapped(g, x, y, width, none, MUTED);
         for (DossierView.Insight i : view.weaknesses()) {
             y = wrapped(g, x, y, width, Component.translatable("screen.pvp_analysis.dossier.weakness",
                     Chat.of(i.label()), Chat.of(i.value()), Chat.of(i.target()), Chat.of(i.gap())), TEXT);
         }
-        y = section(g, x, y + 4, Component.translatable("screen.pvp_analysis.dossier.recommendations"), AQUA);
+        y = section(g, x, y + 4, width, Component.translatable("screen.pvp_analysis.dossier.recommendations"), AQUA);
         if (view.recommendations().isEmpty()) y = wrapped(g, x, y, width, none, MUTED);
         for (Msg tip : view.recommendations()) {
             // Further lines of a tip start under its text, not under the marker
@@ -276,9 +276,9 @@ public final class PvpDossierScreen extends Screen {
         return y - startY;
     }
 
-    private int section(GuiGraphics g, int x, int y, Component title, int color) {
-        g.drawString(font, title, x, y, color, false);
-        return y + 11;
+    /** A section title; long translations wrap instead of running past the column. */
+    private int section(GuiGraphics g, int x, int y, int width, Component title, int color) {
+        return wrapped(g, x, y, width, title, color) + 1;
     }
 
     private int wrapped(GuiGraphics g, int x, int y, int width, Component text, int color) {

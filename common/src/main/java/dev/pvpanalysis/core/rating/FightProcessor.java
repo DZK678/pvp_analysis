@@ -11,6 +11,7 @@ import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.core.model.PlayerProfile;
+import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.technique.Technique;
 
 import java.util.ArrayList;
@@ -41,7 +42,8 @@ public final class FightProcessor {
         Map<UUID, PlayerProfile> byId = new HashMap<>();
         for (ParticipantState p : session.participants()) {
             PlayerProfile profile = profiles.apply(p.uuid, p.name);
-            profile.name = p.name;
+            // A player who was offline at the start has only the UUID as a name: keep the real one
+            if (!PlayerSnapshot.isStandInName(p.uuid, p.name)) profile.name = p.name;
             byId.put(p.uuid, profile);
         }
         // Before any profile changes, so both sides are judged by the Skill they came with

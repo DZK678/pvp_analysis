@@ -21,6 +21,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -40,7 +42,10 @@ import java.util.regex.Pattern;
  */
 public final class DatasetExporter {
     /** Raised when the layout of the file changes. */
-    private static final int DATASET_VERSION = 1;
+    private static final int DATASET_VERSION = 2;
+    /** Elo goes out rounded to this step: an exact value is as good as a fingerprint against a leaderboard. */
+    static final int ELO_STEP = 10;
+    private static final List<String> ELO_FIELDS = List.of("elo_before", "elo_after");
     private static final Pattern UUID_TEXT =
             Pattern.compile("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
 
@@ -72,12 +77,14 @@ public final class DatasetExporter {
         JsonObject m = new JsonObject();
         m.addProperty("record", "metadata");
         m.addProperty("dataset_version", DATASET_VERSION);
-        m.addProperty("exported_at", Instant.ofEpochMilli(now).toString());
+        // The day only: the exact moment would match a server log
+        m.addProperty("exported_at", LocalDate.ofInstant(Instant.ofEpochMilli(now), ZoneOffset.UTC).toString());
         m.addProperty("mod_version", env.modVersion());
         m.addProperty("loader", env.loader());
         m.addProperty("loader_version", env.loaderVersion());
         m.addProperty("minecraft_version", env.minecraftVersion());
         m.addProperty("time_unit", "ms since the first fight");
+        m.addProperty("elo_step", ELO_STEP);
         // Named as in the config file, so the block can be pasted into one
         JsonObject all = new Gson().toJsonTree(config).getAsJsonObject();
         JsonObject balance = new JsonObject();
@@ -186,14 +193,23 @@ public final class DatasetExporter {
             FightRecord checked = StorageManager.GSON.fromJson(fight, FightRecord.class);
             if (checked.participants == null || checked.participants.isEmpty()) return null;
             fight.remove("fight_id");
-            for (JsonElement p : fight.getAsJsonArray("participants")) {
-                p.getAsJsonObject().remove("name");
-                UUID.fromString(p.getAsJsonObject().get("uuid").getAsString());
+            for (JsonElement e : fight.getAsJsonArray("participants")) {
+                JsonObject p = e.getAsJsonObject();
+                p.remove("name");
+                UUID.fromString(p.get("uuid").getAsString());
+                for (String key : ELO_FIELDS) {
+                    if (p.has(key)) p.addProperty(key, roundElo(p.get(key).getAsDouble()));
+                }
             }
             return fight;
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** To the nearest {@link #ELO_STEP}; fights_history.jsonl keeps the exact value. */
+    static long roundElo(double elo) {
+        return Math.round(elo / ELO_STEP) * ELO_STEP;
     }
 
     /** The first bytes of a file that may still grow. */

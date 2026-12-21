@@ -4,6 +4,7 @@ import dev.pvpanalysis.core.model.DamageKind;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.Outcome;
+import dev.pvpanalysis.core.model.PlayerProfile;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -31,6 +32,19 @@ class FightTest {
         assertEquals(994, arena.profiles.get(B).elo, 1e-9);
         assertTrue(arena.profiles.get(A).skill > arena.profiles.get(B).skill);
         assertEquals(1, arena.profiles.get(A).validFights);
+    }
+
+    @Test
+    void anOfflineSnapshotKeepsTheKnownName() {
+        arena.profiles.put(B, new PlayerProfile(B, "Steve", arena.config.eloStart));
+        arena.offline.add(B);
+        arena.run(1).duel(A, B);
+        assertEquals("Steve", arena.profiles.get(B).name, "not overwritten by the UUID");
+        assertEquals("p1", arena.profiles.get(A).name);
+
+        arena.offline.clear();
+        arena.run(600).duel(A, B);
+        assertEquals("p2", arena.profiles.get(B).name, "a real name still replaces an old one");
     }
 
     @Test

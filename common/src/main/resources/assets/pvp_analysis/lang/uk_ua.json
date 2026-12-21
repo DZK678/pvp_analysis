@@ -13,7 +13,7 @@
   "screen.pvp_analysis.dossier.insights": "Аналіз гри",
   "screen.pvp_analysis.dossier.strengths": "Сильні сторони",
   "screen.pvp_analysis.dossier.strength": "✔ %s: %s (+%s)",
-  "screen.pvp_analysis.dossier.weaknesses": "Слабкі сторони (ціль %s)",
+  "screen.pvp_analysis.dossier.weaknesses": "Головні слабкі сторони, до 3 (ціль %s)",
   "screen.pvp_analysis.dossier.weakness": "✘ %s: %s → %s (−%s)",
   "screen.pvp_analysis.dossier.recommendations": "Рекомендації",
   "screen.pvp_analysis.dossier.na": "Н/Д",
