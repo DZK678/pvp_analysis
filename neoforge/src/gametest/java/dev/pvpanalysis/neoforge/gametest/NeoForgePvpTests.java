@@ -104,4 +104,24 @@ public final class NeoForgePvpTests {
     public static void adminIntervention(GameTestHelper h) {
         PvpScenarios.adminIntervention(h);
     }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void fakePlayers(GameTestHelper h) {
+        PvpScenarios.fakePlayers(h);
+    }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void fakePlayersInRealFights(GameTestHelper h) {
+        PvpScenarios.fakePlayersInRealFights(h);
+    }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void fakePlayerInASpar(GameTestHelper h) {
+        PvpScenarios.fakePlayerInASpar(h);
+    }
+
+    @GameTest(template = "arena", batch = "fakePlayersSetting", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void fakePlayersSetting(GameTestHelper h) {
+        PvpScenarios.fakePlayersSetting(h);
+    }
 }

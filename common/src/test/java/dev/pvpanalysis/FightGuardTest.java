@@ -1,5 +1,8 @@
 package dev.pvpanalysis;
 
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import dev.pvpanalysis.core.export.DatasetExporter;
+import dev.pvpanalysis.core.config.ConfigManager;
 import dev.pvpanalysis.core.Notifier;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.OpGearRule;
@@ -179,6 +182,35 @@ class FightGuardTest {
         assertEquals(20.5, core.config.get().maxWeaponAttackDamage);
         assertNotNull(core.setConfig("maxWeaponAttackDamage", "0"), "would void every fight");
         assertNotNull(core.setConfig("maxWeaponAttackDamage", "NaN"));
+    }
+
+    // ---- Fake players ----
+
+    @Test
+    void fakePlayersAreIgnoredByDefaultAndTheSettingPersists() throws Exception {
+        assertTrue(new PvpConfig().ignoreFakePlayers);
+        assertNull(core.setConfig("ignoreFakePlayers", "false"));
+        assertFalse(core.config.get().ignoreFakePlayers);
+        ConfigManager reloaded = new ConfigManager(dir.resolve("config.json"));
+        reloaded.load();
+        assertFalse(reloaded.get().ignoreFakePlayers);
+    }
+
+    @Test
+    void aConfigFileWithoutFakePlayersGetsTheDefault() throws Exception {
+        Path file = dir.resolve("old.json");
+        Files.writeString(file, "{\"configVersion\":1,\"ignoreOpGear\":false}");
+        ConfigManager loaded = new ConfigManager(file);
+        loaded.load();
+        assertTrue(loaded.get().ignoreFakePlayers);
+        assertTrue(Files.readString(file).contains("\"ignoreFakePlayers\": true"));
+    }
+
+    @Test
+    void fakePlayersSettingChangesTheBalanceHash() {
+        PvpConfig off = new PvpConfig();
+        off.ignoreFakePlayers = false;
+        assertNotEquals(DatasetExporter.balanceHash(new PvpConfig()), DatasetExporter.balanceHash(off));
     }
 
     // ---- OP gear: the fight goes on but never counts ----

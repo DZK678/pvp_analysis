@@ -38,6 +38,9 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -983,6 +986,180 @@ public final class PvpScenarios {
         });
     }
 
+    /** Fights against fake players only: nobody is in combat and nothing is stored, whoever dies. */
+    public static void fakePlayers(GameTestHelper h) {
+        List<List<ServerPlayer>> groups = new ArrayList<>();
+        int z = 2;
+        for (Body body : List.of(Body.FAKE_CLASS, Body.FAKE_CONNECTION)) {
+            groups.add(List.of(join(h, 2.5, z), join(h, 4.5, z, body), join(h, 6.5, z)));
+            z += 4;
+        }
+        CombatSessionManager sessions = CombatHooks.core().sessions;
+
+        h.runAtTickTime(READY, () -> {
+            for (List<ServerPlayer> g : groups) {
+                ServerPlayer victim = g.get(0);
+                ServerPlayer fake = g.get(1);
+                exchange(victim, fake);
+                h.assertTrue(victim.getHealth() < victim.getMaxHealth(), "the fake's hit should land");
+                h.assertFalse(sessions.isEngaged(victim.getUUID()), "no combat tag for the real player");
+                h.assertFalse(sessions.isEngaged(fake.getUUID()), "no combat tag for the fake");
+                finish(fake, victim);
+                h.assertTrue(victim.isDeadOrDying(), "the fake kills");
+            }
+        });
+        h.runAtTickTime(READY + 2, () -> {
+            for (List<ServerPlayer> g : groups) {
+                finish(g.get(2), g.get(1));
+                h.assertTrue(g.get(1).isDeadOrDying(), "the fake is killed");
+            }
+        });
+        h.runAtTickTime(READY + 8, () -> {
+            for (List<ServerPlayer> g : groups) {
+                for (ServerPlayer p : g) {
+                    untouched(h, p);
+                    quit(p);
+                }
+            }
+            h.succeed();
+        });
+    }
+
+    /** Fake players join real fights: only their part is missing, and their kills are those of a mob. */
+    public static void fakePlayersInRealFights(GameTestHelper h) {
+        ServerPlayer a = join(h, 2.5, 2.5);
+        ServerPlayer b = join(h, 4.5, 2.5);
+        ServerPlayer interfering = join(h, 3.5, 3.5, Body.FAKE_CONNECTION);
+        ServerPlayer c = join(h, 2.5, 5.5);
+        ServerPlayer d = join(h, 4.5, 5.5);
+        ServerPlayer killer = join(h, 3.5, 6.5, Body.FAKE_CLASS);
+        // The control: the same fight, finished by a mob
+        ServerPlayer e = join(h, 6.5, 2.5);
+        ServerPlayer f = join(h, 6.5, 5.5);
+        Zombie mob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(1, 2, 7));
+
+        h.runAtTickTime(READY, () -> {
+            for (ServerPlayer p : List.of(a, b, c, d, e, f)) select(p, 3); // not AFK
+            exchange(a, b);
+            exchange(c, d);
+            exchange(e, f);
+            b.invulnerableTime = 0;
+            interfering.attack(b);
+        });
+        h.runAtTickTime(READY + 70, () -> {
+            finish(a, b);
+            d.invulnerableTime = 0;
+            d.setHealth(0.1F);
+            killer.attack(d);
+            f.invulnerableTime = 0;
+            f.hurt(f.damageSources().mobAttack(mob), 100);
+            h.assertTrue(b.isDeadOrDying() && d.isDeadOrDying() && f.isDeadOrDying(), "all three should be dead");
+        });
+        h.runAtTickTime(READY + 75, () -> {
+            FightRecord fight = lastFight(b);
+            h.assertTrue(fight.valid, "fight with a fake hitting in should be rated");
+            equal(h, "participants", 2, fight.participants.size());
+            equal(h, "winner", Outcome.WIN, fight.participant(a.getUUID()).outcome);
+            equal(h, "loser", Outcome.LOSS, fight.participant(b.getUUID()).outcome);
+
+            FightRecord byFake = lastFight(d);
+            FightRecord byMob = lastFight(f);
+            FightRecord.Participant dead = byFake.participant(d.getUUID());
+            FightRecord.Participant control = byMob.participant(f.getUUID());
+            equal(h, "participants", 2, byFake.participants.size());
+            equal(h, "death cause", DeathCause.MOB, dead.deathCause);
+            equal(h, "death cause as for a mob", control.deathCause, dead.deathCause);
+            equal(h, "no killing blow", control.killingBlowKind, dead.killingBlowKind);
+            equal(h, "outcome of the dead", control.outcome, dead.outcome);
+            equal(h, "outcome of the survivor", byMob.participant(e.getUUID()).outcome,
+                    byFake.participant(c.getUUID()).outcome);
+            equal(h, "kills", byMob.participant(e.getUUID()).kills, byFake.participant(c.getUUID()).kills);
+            untouched(h, interfering);
+            untouched(h, killer);
+            for (ServerPlayer p : List.of(a, b, c, d, e, f, interfering, killer)) quit(p);
+            h.succeed();
+        });
+    }
+
+    /** A fake player hitting and being hit does not break a spar. */
+    public static void fakePlayerInASpar(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        ServerPlayer fake = join(h, 3.5, 6.5, Body.FAKE_CLASS);
+
+        h.runAtTickTime(READY, () -> {
+            runAs(h, a, "pvp spar " + b.getScoreboardName(), 0);
+            runAs(h, b, "pvp spar " + a.getScoreboardName(), 0);
+            select(b, 3); // not AFK
+            exchange(a, b);
+            exchange(a, fake);
+            h.assertTrue(CombatHooks.core().spars.areSparring(a.getUUID(), b.getUUID()), "still a spar");
+        });
+        h.runAtTickTime(READY + 70, () -> finish(a, b));
+        h.runAtTickTime(READY + 75, () -> {
+            String chat = chat(a);
+            h.assertTrue(chat.contains("SPAR (not rated)") && !chat.contains("No longer a spar"), chat);
+            for (ServerPlayer p : List.of(a, b, fake)) {
+                untouched(h, p);
+                quit(p);
+            }
+            h.succeed();
+        });
+    }
+
+    /**
+     * A shield raised by a fake player leaves nothing behind, and with {@code ignoreFakePlayers} off a fake counts
+     * like anyone else. Changes the config, so it needs its own batch.
+     */
+    public static void fakePlayersSetting(GameTestHelper h) {
+        ServerPlayer a = join(h, 2.5, 2.5);
+        ServerPlayer blocker = join(h, 4.5, 2.5, Body.FAKE_CLASS);
+        ServerPlayer c = join(h, 2.5, 6.5);
+        ServerPlayer fake = join(h, 4.5, 6.5, Body.FAKE_CONNECTION);
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_AXE));
+        blocker.getInventory().setItem(0, new ItemStack(Items.SHIELD));
+
+        h.runAtTickTime(READY, () -> {
+            face(a, blocker);
+            face(blocker, a);
+            select(a, 0);
+            blocker.startUsingItem(InteractionHand.MAIN_HAND);
+        });
+        h.runAtTickTime(READY + 10, () -> {
+            h.assertTrue(blocker.isBlocking(), "the fake should be blocking");
+            a.attack(blocker);
+            h.assertTrue(blocker.getCooldowns().isOnCooldown(Items.SHIELD), "the axe should disable the shield");
+            set(h, "ignoreFakePlayers", "false");
+            // Within the opener window: a leaked block or disable would be credited to this fight
+            exchange(a, blocker);
+            select(c, 3); // not AFK
+            exchange(c, fake);
+        });
+        h.runAtTickTime(READY + 80, () -> {
+            finish(a, blocker);
+            finish(c, fake);
+        });
+        h.runAtTickTime(READY + 85, () -> {
+            set(h, "ignoreFakePlayers", "true");
+            FightRecord probe = lastFight(a);
+            equal(h, "leaked block", 0, probe.participant(blocker.getUUID()).shieldBlocks);
+            equal(h, "leaked shield disable", 0, probe.participant(a.getUUID()).shieldsDisabled);
+
+            FightRecord rated = lastFight(fake);
+            h.assertTrue(rated.valid, "with the setting off a fake is rated");
+            equal(h, "participants", 2, rated.participants.size());
+            equal(h, "melee kill", DeathCause.PLAYER_MELEE, rated.participant(fake.getUUID()).deathCause);
+            h.assertTrue(CombatHooks.core().storage.profile(fake.getUUID()) != null, "the fake has a profile");
+            for (ServerPlayer p : List.of(a, blocker, c, fake)) quit(p);
+            h.succeed();
+        });
+    }
+
+    private static void untouched(GameTestHelper h, ServerPlayer p) {
+        equal(h, "no profile", null, CombatHooks.core().storage.profile(p.getUUID()));
+        equal(h, "no history", null, CombatHooks.core().storage.lastFight(p.getUUID()).join());
+    }
+
     /** {@code /pvp reset}. Resets everyone, so it needs its own batch. */
     public static void reset(GameTestHelper h) {
         ServerPlayer a = join(h, 3.5, 4.5);
@@ -1434,8 +1611,17 @@ public final class PvpScenarios {
     }
 
     private static ServerPlayer join(GameTestHelper h, double x, double z) {
+        return join(h, x, z, Body.REAL);
+    }
+
+    /** What is behind a player: a client, or one of the two ways a mod can make a fake one. */
+    private enum Body {
+        REAL, FAKE_CLASS, FAKE_CONNECTION
+    }
+
+    private static ServerPlayer join(GameTestHelper h, double x, double z, Body body) {
         GameProfile profile = new GameProfile(UUID.randomUUID(), "fighter_" + NAMES.incrementAndGet());
-        ServerPlayer player = connect(h, profile, x, z);
+        ServerPlayer player = connect(h, profile, x, z, body);
         // Fake connections are not ticked by the server, so the player has to be
         h.onEachTick(() -> {
             ServerPlayer p = online(h, player);
@@ -1445,9 +1631,20 @@ public final class PvpScenarios {
     }
 
     private static ServerPlayer connect(GameTestHelper h, GameProfile profile, double x, double z) {
+        return connect(h, profile, x, z, Body.REAL);
+    }
+
+    private static ServerPlayer connect(GameTestHelper h, GameProfile profile, double x, double z, Body body) {
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
-        ServerPlayer player = new ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, cookie.clientInformation());
-        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        MinecraftServer server = h.getLevel().getServer();
+        ServerPlayer player = body == Body.FAKE_CLASS
+                ? new ServerPlayer(server, h.getLevel(), profile, cookie.clientInformation()) {
+                }
+                : new ServerPlayer(server, h.getLevel(), profile, cookie.clientInformation());
+        Connection connection = body == Body.FAKE_CONNECTION
+                ? new Connection(PacketFlow.SERVERBOUND) {
+                }
+                : new Connection(PacketFlow.SERVERBOUND);
         LINKS.put(player, new Link(connection, new EmbeddedChannel(connection)));
         h.getLevel().getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
         player.setGameMode(GameType.SURVIVAL);

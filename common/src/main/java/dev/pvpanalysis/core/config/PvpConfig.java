@@ -40,6 +40,8 @@ public final class PvpConfig {
     // Fights that never count
     /** Fights with gear, effects or attributes beyond vanilla limits are not rated or stored. */
     public boolean ignoreOpGear = true;
+    /** Fake players (server-side bodies without a real client) are not rated or stored: they count as mobs. */
+    public boolean ignoreFakePlayers = true;
     /** Highest attack damage of a weapon without enchantments; a netherite axe has 10, a mace 6. */
     public double maxWeaponAttackDamage = 15.0;
 

@@ -85,6 +85,7 @@ When an update changes a default, the file is updated on the next start, but onl
 | `ignoreTimeoutCombatLog` | `false` | If `true`, lost connections are recorded but never penalised |
 | `repeatOpponentCooldownMinutes` | `15` | Anti-farm cooldown per opponent |
 | `ignoreOpGear` | `true` | Don't count fights with gear, effects or attributes beyond vanilla limits. See [Fights that never count](#fights-that-never-count) |
+| `ignoreFakePlayers` | `true` | Treat fake players (bots without a real client) like mobs. See [Fights that never count](#fights-that-never-count) |
 | `maxWeaponAttackDamage` | `15.0` | Highest attack damage of a weapon before enchantments and effects; a netherite axe has 10, a mace 6 |
 | `sparEnabled` | `true` | Allow `/pvp spar`; turning it off ends running spars |
 | `sparDurationMinutes` | `30` | How long a spar lasts |
@@ -136,6 +137,8 @@ Some fights say nothing about skill, so they leave no trace: Elo, Skill Score, t
 | Effects | Strength II, Resistance IV, Absorption IV, Regeneration II, Instant Damage II |
 
 Servers where mods or data packs go beyond these limits on purpose (extra hearts, stronger weapons) should raise `maxWeaponAttackDamage` or turn `ignoreOpGear` off.
+
+**Fake players** (while `ignoreFakePlayers` is on). A fake player is a server-side body without a real client: a mod's `FakePlayer`, a Carpet-style bot, a protocol of `zorya_protocols`. It is recognised by being built on a player or connection class of its own, not by its name or UUID. It is treated exactly like a mob: hitting it or being hit by it starts no fight and no combat tag, and it gets no profile, Elo, Skill Score, tier or history, and never reaches the dataset or the webhook. Fights between real players around it still count, only its part is missing: it neither turns a spar into a rated fight nor adds a third participant, and a kill it makes in a real fight counts like a mob's. Set `ignoreFakePlayers` to `false` (`/pvp config ignoreFakePlayers false`) to rate fake players like anyone else. The setting is not retroactive: fights rated earlier keep their scores, and the old profile of a bot can be cleared with `/pvp reset <name>`.
 
 **Admin intervention** (always on). The fight is cancelled at once, and the next hit starts a new one:
 
