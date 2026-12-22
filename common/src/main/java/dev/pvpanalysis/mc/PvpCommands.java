@@ -185,7 +185,7 @@ public final class PvpCommands {
     private static int stats(CommandSourceStack s, PlayerProfile p) {
         header(s, Texts.STATS_HEADER.of(p.name));
         line(s, Texts.SKILL.of(), lit(num(p.skill) + " / 1000"));
-        line(s, Texts.TIER.of(), tierText(p));
+        line(s, Texts.TIER.of(), tierText(p), core().tier(p));
         line(s, Texts.ELO_FORM.of(), Texts.ELO_VALUE.of(num(p.elo), num(p.peakElo)));
         line(s, Texts.FIGHTS.of(), p.combatLogs > 0
                 ? Texts.FIGHTS_VALUE_LOGS.of(p.validFights, p.wins, p.losses, p.draws, p.combatLogs)
@@ -244,10 +244,12 @@ public final class PvpCommands {
         if (top.isEmpty()) line(s, Texts.TOP_EMPTY.of(), Texts.TOP_EMPTY_VALUE.of(core().config.get().minFightsForTop));
         for (int i = 0; i < top.size(); i++) {
             PlayerProfile p = top.get(i);
-            String tier = core().tier(p).name();
-            line(s, lit((i + 1) + ". " + p.name + " [" + tier + "]"), byElo
+            PvpTier tier = core().tier(p);
+            Msg value = byElo
                     ? Texts.TOP_ROW_ELO.of(num(p.elo), num(p.skill))
-                    : Texts.TOP_ROW_SKILL.of(num(p.skill), num(p.elo)));
+                    : Texts.TOP_ROW_SKILL.of(num(p.skill), num(p.elo));
+            int rank = i + 1;
+            s.sendSuccess(() -> Chat.topRow(rank, p.name, tier, value), false);
         }
         return top.size();
     }
@@ -263,7 +265,7 @@ public final class PvpCommands {
         header(s, Texts.REVIEW_HEADER.of(p.name));
         Msg tier = r.provisionalTier == null ? lit(r.currentTier.name())
                 : Texts.TIER_PROVISIONAL.of(r.currentTier.name(), r.provisionalTier.name(), r.fightsToRank);
-        line(s, Texts.TIER.of(), Texts.TIER_SKILL.of(tier, num(r.skill)));
+        line(s, Texts.TIER.of(), Texts.TIER_SKILL.of(tier, num(r.skill)), r.currentTier);
         line(s, Texts.PROGRESS.of(), r.nextTier == null ? Texts.PROGRESS_MAX.of()
                 : Texts.PROGRESS_NEXT.of(num(r.pointsToNextTier), r.nextTier.name()));
         if (!r.strengths.isEmpty()) {
@@ -498,6 +500,11 @@ public final class PvpCommands {
 
     private static void line(CommandSourceStack s, Msg label, Msg value) {
         s.sendSuccess(() -> Chat.line(label, value), false);
+    }
+
+    /** A line with its value in the colour of the tier. */
+    private static void line(CommandSourceStack s, Msg label, Msg value, PvpTier tier) {
+        s.sendSuccess(() -> Chat.line(label, value, tier.color()), false);
     }
 
     private static int fail(CommandSourceStack s, Msg text) {

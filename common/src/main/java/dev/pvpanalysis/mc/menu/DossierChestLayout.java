@@ -1,5 +1,6 @@
 package dev.pvpanalysis.mc.menu;
 
+import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.review.DossierView;
 import dev.pvpanalysis.core.text.Msg;
 import net.minecraft.ChatFormatting;
@@ -104,7 +105,9 @@ public final class DossierChestLayout {
             lore.add(line("Next: ", v.nextTier() + ", " + num(v.pointsToNextTier()) + " Skill to go"));
             lore.add(text(bar(v.tierProgress()) + " " + pct(v.tierProgress()), ChatFormatting.GREEN));
         }
-        return named(new ItemStack(Items.NETHER_STAR), text("Tier " + tierText(v), ChatFormatting.GOLD), lore);
+        MutableComponent name = text("Tier " + tierText(v), ChatFormatting.WHITE)
+                .withStyle(style -> style.withColor(PvpTier.valueOf(v.tier()).color()));
+        return named(new ItemStack(Items.NETHER_STAR), name, lore);
     }
 
     private static void progress(SimpleContainer c, DossierView v) {

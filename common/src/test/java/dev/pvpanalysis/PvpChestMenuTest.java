@@ -111,6 +111,23 @@ class PvpChestMenuTest {
     }
 
     @Test
+    void starNamesTheTierInItsColour() {
+        assertStar(OpenDossierPayloadTest.profile(C, 12, 0.72), "Tier MT3", 0xB794F2);
+        // Too few fights: grey, whatever the Skill Score would give
+        assertStar(OpenDossierPayloadTest.profile(C, 2, 0.72), "Tier UNRANKED (about MT3)", 0x77798A);
+    }
+
+    private static void assertStar(PlayerProfile p, String expected, int colour) {
+        DossierView v = DossierView.of(p, PlayerReviewAnalyzer.analyze(p, C), C);
+        ItemStack star = DossierChestLayout.fill(v, new ResolvableProfile(new GameProfile(p.uuid, p.name)))
+                .getItem(DossierChestLayout.TIER);
+        assertEquals(expected, name(star));
+        var style = star.get(DataComponents.CUSTOM_NAME).getStyle();
+        assertEquals(colour, style.getColor().getValue());
+        assertFalse(style.isItalic(), "names are not italic");
+    }
+
+    @Test
     void nothingCanBeTakenMovedSwappedOrDropped() {
         Container c = display();
         List<ItemStack> before = snapshot(c);

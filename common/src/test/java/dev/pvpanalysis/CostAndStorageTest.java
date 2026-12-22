@@ -393,6 +393,118 @@ class CostAndStorageTest {
         assertEquals(7, config.get().techniques.shieldParryMaxTicks);
     }
 
+    private static final String[] TIERS = {"LT6", "MT6", "HT6", "LT5", "MT5", "HT5", "LT4", "MT4", "HT4",
+            "LT3", "MT3", "HT3", "LT2", "MT2", "HT2", "LT1", "MT1", "HT1"};
+    private static final double[] DEFAULT_SCALE =
+            {0, 90, 175, 250, 320, 385, 450, 510, 570, 630, 685, 735, 785, 830, 870, 905, 930, 950};
+    /** The tierThresholds of the 12-tier scale, as versions before the middle tiers wrote them. */
+    private static final String OLD_SCALE = """
+            {"LT6": 0.0, "HT6": 150.0, "LT5": 250.0, "HT5": 350.0, "LT4": 450.0, "HT4": 540.0, "LT3": 630.0,
+             "HT3": 710.0, "LT2": 785.0, "HT2": 850.0, "LT1": 905.0, "HT1": 950.0}""";
+
+    private Path configFile(String json) throws Exception {
+        Path file = dir.resolve("config.json");
+        Files.writeString(file, json);
+        return file;
+    }
+
+    private static ConfigManager loaded(Path file) {
+        ConfigManager config = new ConfigManager(file);
+        config.load();
+        return config;
+    }
+
+    private static void assertDefaultScale(PvpConfig c) {
+        assertEquals(TIERS.length, c.tierThresholds.size(), c.tierThresholds.toString());
+        for (int i = 0; i < TIERS.length; i++) {
+            assertEquals(DEFAULT_SCALE[i], c.tierThresholds.get(TIERS[i]), TIERS[i]);
+        }
+        assertEquals(List.of(TIERS), List.copyOf(c.tierThresholds.keySet()), "listed from LT6 to HT1");
+    }
+
+    private void assertNotBackedUp() {
+        assertFalse(Files.exists(dir.resolve("config.json.broken")), "the config was rejected");
+    }
+
+    private static int savedVersion(Path file) throws Exception {
+        return JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("configVersion").getAsInt();
+    }
+
+    @Test
+    void oldDefaultTierScaleIsReplacedAndOtherSettingsStay() throws Exception {
+        Path file = configFile("""
+                {"configVersion": 1, "killOnCombatLog": true, "webhook": {"url": "https://bot.example/hook"},
+                 "tierThresholds": %s}""".formatted(OLD_SCALE));
+        PvpConfig c = loaded(file).get();
+        assertDefaultScale(c);
+        assertTrue(c.killOnCombatLog);
+        assertEquals("https://bot.example/hook", c.webhook.url);
+        assertNotBackedUp();
+        assertEquals(2, savedVersion(file));
+    }
+
+    @Test
+    void customTierScaleIsKeptAndTheMiddleTiersGoHalfway() throws Exception {
+        Path file = configFile("""
+                {"configVersion": 1, "tierThresholds": %s}"""
+                .formatted(OLD_SCALE.replace("\"HT6\": 150.0", "\"HT6\": 200.0")));
+        PvpConfig c = loaded(file).get();
+        assertNotBackedUp();
+        // Every old value stays, also the eleven that equal the old default
+        double[] expected = {0, 100, 200, 250, 300, 350, 450, 495, 540, 630, 670, 710, 785, 817.5, 850, 905,
+                927.5, 950};
+        for (int i = 0; i < TIERS.length; i++) {
+            assertEquals(expected[i], c.tierThresholds.get(TIERS[i]), TIERS[i]);
+        }
+        assertEquals(List.of(TIERS), List.copyOf(c.tierThresholds.keySet()));
+    }
+
+    @Test
+    void configFromBeforeVersionsGetsEveryMigration() throws Exception {
+        Path file = configFile("""
+                {"efficiencyCostReference": 150.0, "tierThresholds": %s}""".formatted(OLD_SCALE));
+        PvpConfig c = loaded(file).get();
+        assertEquals(300, c.efficiencyCostReference);
+        assertDefaultScale(c);
+        assertNotBackedUp();
+        assertEquals(2, savedVersion(file));
+    }
+
+    @Test
+    void configWithoutATierScaleGetsTheNewOne() throws Exception {
+        Path file = configFile("{\"configVersion\": 1, \"killOnCombatLog\": true}");
+        PvpConfig c = loaded(file).get();
+        assertDefaultScale(c);
+        assertTrue(c.killOnCombatLog);
+        assertNotBackedUp();
+    }
+
+    @Test
+    void tierMigrationRunsOnce() throws Exception {
+        Path file = configFile("{\"configVersion\": 1, \"tierThresholds\": %s}".formatted(OLD_SCALE));
+        loaded(file);
+        String migrated = Files.readString(file);
+        ConfigManager again = loaded(file);
+        assertEquals(migrated, Files.readString(file), "a second load changes nothing");
+
+        assertNull(again.set("tierThresholds.MT6", "149"));
+        assertNull(again.set("tierThresholds.HT6", "150"));
+        PvpConfig c = loaded(file).get();
+        assertEquals(150, c.tierThresholds.get("HT6"), "set on purpose after the update");
+        assertEquals(149, c.tierThresholds.get("MT6"));
+        assertNotBackedUp();
+    }
+
+    /** An incomplete section is not guessed at: validation rejects it, as it always has. */
+    @Test
+    void incompleteTierScaleIsNotMigrated() throws Exception {
+        String broken = "{\"configVersion\": 1, \"tierThresholds\": %s}"
+                .formatted(OLD_SCALE.replace("\"HT6\": 150.0, ", ""));
+        Path file = configFile(broken);
+        assertDefaultScale(loaded(file).get());
+        assertEquals(broken, Files.readString(dir.resolve("config.json.broken")));
+    }
+
     @Test
     void brokenConfigIsBackedUp() throws Exception {
         Path file = dir.resolve("config.json");

@@ -50,18 +50,71 @@ class TierReviewTest {
 
     @Test
     void skillMapsToTiersByThreshold() {
-        assertEquals(PvpTier.LT6, PvpTier.forSkill(0, c));
-        assertEquals(PvpTier.LT6, PvpTier.forSkill(149.99, c));
-        assertEquals(PvpTier.HT6, PvpTier.forSkill(150, c));
-        assertEquals(PvpTier.LT5, PvpTier.forSkill(250, c));
-        assertEquals(PvpTier.HT4, PvpTier.forSkill(600, c));
-        assertEquals(PvpTier.LT3, PvpTier.forSkill(630, c));
-        assertEquals(PvpTier.LT1, PvpTier.forSkill(949.9, c));
-        assertEquals(PvpTier.HT1, PvpTier.forSkill(950, c));
+        String[] names = {"LT6", "MT6", "HT6", "LT5", "MT5", "HT5", "LT4", "MT4", "HT4", "LT3", "MT3", "HT3",
+                "LT2", "MT2", "HT2", "LT1", "MT1", "HT1"};
+        double[] thresholds = {0, 90, 175, 250, 320, 385, 450, 510, 570, 630, 685, 735, 785, 830, 870, 905, 930, 950};
+        assertEquals(List.of(names), java.util.Arrays.stream(PvpTier.ranked()).map(Enum::name).toList());
+        for (int i = 0; i < names.length; i++) {
+            PvpTier tier = PvpTier.valueOf(names[i]);
+            assertEquals(thresholds[i], tier.threshold(c), names[i]);
+            assertEquals(tier, PvpTier.forSkill(thresholds[i], c), "at the threshold of " + names[i]);
+            if (i > 0) {
+                assertEquals(PvpTier.valueOf(names[i - 1]), PvpTier.forSkill(thresholds[i] - 0.01, c),
+                        "just below " + names[i]);
+            }
+        }
         assertEquals(PvpTier.HT1, PvpTier.forSkill(1000, c));
-        assertEquals(PvpTier.HT6, PvpTier.LT6.next());
-        assertNull(PvpTier.HT1.next());
-        assertEquals(12, PvpTier.ranked().length);
+
+        PvpTier walk = PvpTier.LT6;
+        for (int i = 1; i < names.length; i++) {
+            walk = walk.next();
+            assertEquals(names[i], walk.name());
+        }
+        assertNull(walk.next(), "HT1 is the top");
+        assertNull(PvpTier.UNRANKED.next());
+    }
+
+    /** The middle tiers only split the old ranges: the tier number a Skill Score gives is what it was. */
+    @Test
+    void middleTiersDoNotMoveAnyoneToAnotherNumber() {
+        String[] oldNames = {"LT6", "HT6", "LT5", "HT5", "LT4", "HT4", "LT3", "HT3", "LT2", "HT2", "LT1", "HT1"};
+        double[] oldThresholds = {0, 150, 250, 350, 450, 540, 630, 710, 785, 850, 905, 950};
+        for (int skill = 0; skill <= 1000; skill++) {
+            String old = oldNames[0];
+            for (int i = 0; i < oldNames.length; i++) if (skill >= oldThresholds[i]) old = oldNames[i];
+            assertEquals(old.substring(2), PvpTier.forSkill(skill, c).name().substring(2), "Skill " + skill);
+        }
+    }
+
+    @Test
+    void defaultStepsNeverGrowTowardsTheTop() {
+        PvpTier[] ranked = PvpTier.ranked();
+        double previous = Double.MAX_VALUE;
+        for (int i = 1; i < ranked.length; i++) {
+            double step = ranked[i].threshold(c) - ranked[i - 1].threshold(c);
+            assertTrue(step > 0 && step <= previous, "step to " + ranked[i] + " is " + step);
+            previous = step;
+        }
+    }
+
+    @Test
+    void tiersAreFoundByName() {
+        assertNull(PvpTier.byName(null));
+        assertNull(PvpTier.byName("XT9"), "a tier of another mod version");
+        assertNull(PvpTier.byName("lt6"));
+        assertNull(PvpTier.byName(""));
+        assertEquals(PvpTier.UNRANKED, PvpTier.byName("UNRANKED"));
+        for (PvpTier t : PvpTier.ranked()) assertEquals(t, PvpTier.byName(t.name()));
+    }
+
+    @Test
+    void everyTierHasItsOwnColour() {
+        java.util.Set<Integer> colours = new java.util.HashSet<>();
+        for (PvpTier t : PvpTier.values()) {
+            assertTrue(t.color() >= 0 && t.color() <= 0xFFFFFF, t + " is plain RGB");
+            assertTrue(colours.add(t.color()), t + " repeats a colour");
+        }
+        assertEquals(19, colours.size());
     }
 
     @Test
@@ -69,7 +122,7 @@ class TierReviewTest {
         ConfigManager config = new ConfigManager(dir.resolve("c.json"));
         config.load();
         assertNull(config.set("tierThresholds.HT6", "200"));
-        assertEquals(PvpTier.LT6, PvpTier.forSkill(180, config.get()));
+        assertEquals(PvpTier.MT6, PvpTier.forSkill(180, config.get()));
         assertEquals("200.0", config.display("tierThresholds.HT6"));
         assertNotNull(config.set("tierThresholds.HT6", "260"), "must stay below LT5");
         assertNotNull(config.set("tierThresholds.HT1", "1200"), "0..1000");
@@ -84,13 +137,13 @@ class TierReviewTest {
         assertEquals(PvpTier.UNRANKED, PvpTier.of(p, c));
         PlayerReview r = PlayerReviewAnalyzer.analyze(p, c);
         assertEquals(PvpTier.UNRANKED, r.currentTier);
-        assertEquals(PvpTier.HT3, r.provisionalTier);
-        assertEquals(PvpTier.LT2, r.nextTier);
+        assertEquals(PvpTier.MT3, r.provisionalTier);
+        assertEquals(PvpTier.HT3, r.nextTier);
         assertEquals(3, r.fightsToRank);
         assertTrue(r.recommendations.get(0).contains("3"), r.recommendations.get(0));
 
         c.minFightsForTier = 2;
-        assertEquals(PvpTier.HT3, PvpTier.of(p, c));
+        assertEquals(PvpTier.MT3, PvpTier.of(p, c));
         assertNull(PlayerReviewAnalyzer.analyze(p, c).fightsToRank);
     }
 

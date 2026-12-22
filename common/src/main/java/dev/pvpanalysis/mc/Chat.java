@@ -1,5 +1,6 @@
 package dev.pvpanalysis.mc;
 
+import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.core.text.Texts;
 import net.minecraft.ChatFormatting;
@@ -28,6 +29,20 @@ public final class Chat {
 
     public static MutableComponent line(Msg label, Msg value) {
         return of(label).append(": ").withStyle(ChatFormatting.GRAY).append(of(value).withStyle(ChatFormatting.WHITE));
+    }
+
+    /** A line whose value has its own colour, such as that of a tier. */
+    public static MutableComponent line(Msg label, Msg value, int color) {
+        return of(label).append(": ").withStyle(ChatFormatting.GRAY)
+                .append(of(value).withStyle(style -> style.withColor(color)));
+    }
+
+    /** One row of {@code /pvp top}: "1. Alex [MT3]: ...", with the bracket in the tier's colour. */
+    public static MutableComponent topRow(int rank, String name, PvpTier tier, Msg value) {
+        MutableComponent bracket = Component.literal("[" + tier.name() + "]")
+                .withStyle(style -> style.withColor(tier.color()));
+        return Component.literal(rank + ". " + name + " ").append(bracket).append(": ")
+                .withStyle(ChatFormatting.GRAY).append(of(value).withStyle(ChatFormatting.WHITE));
     }
 
     /** One piece of advice. */

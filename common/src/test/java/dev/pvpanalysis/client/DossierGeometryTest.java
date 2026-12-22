@@ -1,26 +1,36 @@
 package dev.pvpanalysis.client;
 
+import dev.pvpanalysis.core.rating.PvpTier;
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DossierGeometryTest {
+    private static final PvpTier[] LADDER = PvpTier.ranked();
+    private static final int COUNT = LADDER.length;
+
     @Test
     void ladderSegmentsFillTheWholeWidth() {
+        assertEquals(18, COUNT);
         for (int total = 100; total <= 460; total++) {
-            assertEquals(0, DossierGeometry.segmentStart(0, 12, total, 2));
-            assertEquals(total, DossierGeometry.segmentEnd(11, 12, total, 2), "right edge at " + total);
+            assertEquals(0, DossierGeometry.segmentStart(0, COUNT, total, 2));
+            assertEquals(total, DossierGeometry.segmentEnd(COUNT - 1, COUNT, total, 2), "right edge at " + total);
             int min = Integer.MAX_VALUE;
             int max = 0;
-            for (int i = 0; i < 12; i++) {
-                int width = DossierGeometry.segmentEnd(i, 12, total, 2) - DossierGeometry.segmentStart(i, 12, total, 2);
+            for (int i = 0; i < COUNT; i++) {
+                int width = DossierGeometry.segmentEnd(i, COUNT, total, 2)
+                        - DossierGeometry.segmentStart(i, COUNT, total, 2);
                 min = Math.min(min, width);
                 max = Math.max(max, width);
                 if (i > 0) {
-                    assertEquals(2, DossierGeometry.segmentStart(i, 12, total, 2)
-                            - DossierGeometry.segmentEnd(i - 1, 12, total, 2), "gap");
+                    assertEquals(2, DossierGeometry.segmentStart(i, COUNT, total, 2)
+                            - DossierGeometry.segmentEnd(i - 1, COUNT, total, 2), "gap");
                 }
             }
             assertTrue(max - min <= 1, "even segments at " + total);
@@ -30,30 +40,87 @@ class DossierGeometryTest {
     @Test
     void progressBarEndsInsideTheCurrentTier() {
         for (int total = 100; total <= 460; total++) {
-            for (int i = 0; i < 12; i++) {
-                int from = DossierGeometry.segmentStart(i, 12, total, 2);
-                int to = DossierGeometry.segmentEnd(i, 12, total, 2);
-                assertEquals(from, DossierGeometry.progressWidth(i, 0, 12, total, 2));
-                assertEquals(to, DossierGeometry.progressWidth(i, 1, 12, total, 2));
-                int half = DossierGeometry.progressWidth(i, 0.5, 12, total, 2);
+            for (int i = 0; i < COUNT; i++) {
+                int from = DossierGeometry.segmentStart(i, COUNT, total, 2);
+                int to = DossierGeometry.segmentEnd(i, COUNT, total, 2);
+                assertEquals(from, DossierGeometry.progressWidth(i, 0, COUNT, total, 2));
+                assertEquals(to, DossierGeometry.progressWidth(i, 1, COUNT, total, 2));
+                int half = DossierGeometry.progressWidth(i, 0.5, COUNT, total, 2);
                 assertTrue(half > from && half < to, "half of tier " + i + " at " + total);
             }
         }
-        assertEquals(444, DossierGeometry.progressWidth(11, 1, 12, 444, 2), "HT1 fills the bar");
-        assertEquals(0, DossierGeometry.progressWidth(-1, 0.5, 12, 444, 2), "unknown tier");
+        assertEquals(444, DossierGeometry.progressWidth(COUNT - 1, 1, COUNT, 444, 2), "HT1 fills the bar");
+        assertEquals(0, DossierGeometry.progressWidth(-1, 0.5, COUNT, 444, 2), "unknown tier");
     }
 
     @Test
     void promotionNeverShrinksTheProgressBar() {
-        // LT2 88% -> HT2 7%
-        assertTrue(DossierGeometry.progressWidth(9, 0.07, 12, 444, 2)
-                > DossierGeometry.progressWidth(8, 0.88, 12, 444, 2));
+        // LT2 88% -> MT2 7%
+        int lt2 = PvpTier.LT2.ordinal() - 1;
+        assertTrue(DossierGeometry.progressWidth(lt2 + 1, 0.07, COUNT, 444, 2)
+                > DossierGeometry.progressWidth(lt2, 0.88, COUNT, 444, 2));
         int previous = 0;
-        for (int step = 0; step < 1200; step++) {
-            int width = DossierGeometry.progressWidth(step / 100, step % 100 / 100.0, 12, 444, 2);
+        for (int step = 0; step < COUNT * 100; step++) {
+            int width = DossierGeometry.progressWidth(step / 100, step % 100 / 100.0, COUNT, 444, 2);
             assertTrue(width >= previous, "step " + step);
             previous = width;
         }
+    }
+
+    /** The default font draws every tier name 18 pixels wide. */
+    private static final int LABEL = 18;
+
+    private static List<String> labels(int current, int total) {
+        int[] widths = new int[COUNT];
+        Arrays.fill(widths, LABEL);
+        boolean[] shown = DossierGeometry.ladderLabels(LADDER, widths, current, total, 2);
+        assertEquals(COUNT, shown.length);
+        List<String> names = new ArrayList<>();
+        int previous = -1;
+        for (int i = 0; i < COUNT; i++) {
+            if (!shown[i]) continue;
+            names.add(LADDER[i].name());
+            if (previous >= 0) {
+                assertFalse(DossierGeometry.labelsOverlap(
+                                DossierGeometry.labelCenter(previous, COUNT, total, 2), LABEL,
+                                DossierGeometry.labelCenter(i, COUNT, total, 2), LABEL),
+                        LADDER[previous] + " runs into " + LADDER[i] + " at " + total);
+            }
+            previous = i;
+        }
+        return names;
+    }
+
+    private static int index(PvpTier t) {
+        return t.ordinal() - 1;
+    }
+
+    @Test
+    void wideLadderLabelsEveryTier() {
+        List<String> all = Arrays.stream(LADDER).map(Enum::name).toList();
+        for (int total : new int[]{394, 444}) {
+            for (int current = -1; current < COUNT; current++) assertEquals(all, labels(current, total), "" + total);
+        }
+    }
+
+    @Test
+    void narrowLadderLabelsTheLowTiersTheTopAndTheCurrentOne() {
+        List<String> anchors = List.of("LT6", "LT5", "LT4", "LT3", "LT2", "LT1", "HT1");
+        for (int total : new int[]{288, 393}) {
+            assertEquals(anchors, labels(-1, total), "no current tier at " + total);
+            for (int current = 0; current < COUNT; current++) {
+                List<String> shown = labels(current, total); // also checks that nothing overlaps
+                assertTrue(shown.contains(LADDER[current].name()), "the current tier is always labelled");
+                List<String> others = new ArrayList<>(shown);
+                others.remove(LADDER[current].name());
+                assertTrue(anchors.containsAll(others), others.toString());
+            }
+        }
+        // A neighbour's label gives way to the current one, a farther one stays
+        assertEquals(List.of("MT6", "LT5", "LT4", "LT3", "LT2", "LT1", "HT1"), labels(index(PvpTier.MT6), 288));
+        // MT1 sits between LT1 and HT1, so both give way
+        assertEquals(List.of("LT6", "LT5", "LT4", "LT3", "LT2", "MT1"), labels(index(PvpTier.MT1), 288));
+        assertEquals(List.of("LT6", "HT6", "LT4", "LT3", "LT2", "LT1", "HT1"), labels(index(PvpTier.HT6), 288));
     }
 
     @Test

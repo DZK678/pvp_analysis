@@ -73,6 +73,16 @@ class OpenDossierPayloadTest {
     }
 
     @Test
+    void middleTierSurvivesTheRoundTrip() {
+        DossierView v = view(profile(c, 12, 0.72));
+        assertEquals("MT3", v.tier());
+        assertEquals("HT3", v.nextTier());
+        DossierView decoded = roundTrip(v);
+        assertEquals(v, decoded);
+        assertEquals("MT3", decoded.tier());
+    }
+
+    @Test
     void unmeasuredValuesStayNull() {
         DossierView v = view(new PlayerProfile(UUID.randomUUID(), "Newbie", 1000));
         assertEquals("UNRANKED", v.tier());
@@ -117,7 +127,7 @@ class OpenDossierPayloadTest {
         assertNull(old.score());
     }
 
-    /** Skill 600, so the review targets HT3 (0.71). */
+    /** Skill 600, so the review targets LT3 (0.63). */
     private PlayerProfile stylist(double critRate, Double critScore, Double comboScore) {
         PlayerProfile p = profile(c, 12, 0.6);
         for (FightSample s : p.samples) {
