@@ -179,6 +179,7 @@ public final class CombatHooks {
         harmed = null;
         guard(() -> {
             for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+                if (fake(p)) continue;
                 trackMovement(p);
                 trackMotion(p);
                 trackKit(p);
@@ -259,7 +260,7 @@ public final class CombatHooks {
     /** @param amount health + absorption actually removed */
     public static void playerHurt(ServerPlayer victim, DamageSource source, float amount, int armorWear) {
         guard(() -> {
-            if (amount <= 0) return;
+            if (amount <= 0 || fake(victim)) return;
             lastHurt.put(victim.getUUID(), core.sessions.now());
             ServerPlayer attacker = attackerOf(source);
             if (attacker == null || attacker == victim) {
@@ -318,7 +319,9 @@ public final class CombatHooks {
         if (source.is(DamageTypeTags.IS_FALL)) return DeathCause.FALL;
         if (source.is(DamageTypeTags.IS_FIRE) || source.is(DamageTypes.LAVA)) return DeathCause.FIRE_LAVA;
         Entity by = source.getEntity();
-        if (by instanceof LivingEntity && !(by instanceof Player)) return DeathCause.MOB;
+        if (by instanceof LivingEntity && (!(by instanceof Player) || by instanceof ServerPlayer p && fake(p))) {
+            return DeathCause.MOB;
+        }
         if (by instanceof ServerPlayer && direct == by && !source.is(DamageTypes.THORNS)) {
             return DeathCause.PLAYER_MELEE;
         }
@@ -332,13 +335,14 @@ public final class CombatHooks {
 
     public static void anchorCharged(ServerPlayer player) {
         guard(() -> {
-            if (!ignored(player)) core.sessions.onAnchorCharged(player.getUUID());
+            if (!ignored(player) && !fake(player)) core.sessions.onAnchorCharged(player.getUUID());
         });
     }
 
     public static void criticalHit(ServerPlayer attacker, Entity target) {
         guard(() -> {
-            if (target instanceof ServerPlayer victim && !ignored(attacker) && !ignored(victim)) {
+            if (target instanceof ServerPlayer victim && !fake(attacker) && !fake(victim)
+                    && !ignored(attacker) && !ignored(victim)) {
                 core.sessions.onCrit(attacker.getUUID(), victim.getUUID());
             }
         });
@@ -347,7 +351,8 @@ public final class CombatHooks {
     /** @param ticksUsingShield how long the victim had held the shield up when it blocked */
     public static void shieldHit(ServerPlayer victim, LivingEntity attacker, boolean disabled, int ticksUsingShield) {
         guard(() -> {
-            if (attacker instanceof ServerPlayer a && a != victim && !cancelledByGameMode(a, victim)) {
+            if (attacker instanceof ServerPlayer a && a != victim && !fake(a) && !fake(victim)
+                    && !cancelledByGameMode(a, victim)) {
                 core.sessions.onShieldHit(a.getUUID(), victim.getUUID(), disabled,
                         WeaponKind.of(ItemConverter.id(a.getMainHandItem())), ticksUsingShield, a.fallDistance);
             }
@@ -356,6 +361,7 @@ public final class CombatHooks {
 
     public static void totemPopped(ServerPlayer player, DamageSource source) {
         guard(() -> {
+            if (fake(player)) return;
             // The popped totem is already gone. One still in the other hand leaves nothing to re-totem
             core.sessions.onTotemPop(player.getUUID(), uuid(attackerOf(source)),
                     !holdsTotem(player) && hasTotem(player));
@@ -377,7 +383,9 @@ public final class CombatHooks {
     /** Being knocked up is not a jump, and not activity of the player either. */
     public static void leftGround(ServerPlayer player, double rise, double jumpPower) {
         guard(() -> {
-            if (!ignored(player) && TechniqueDetector.isJump(rise, jumpPower)) core.sessions.onJump(player.getUUID());
+            if (!ignored(player) && !fake(player) && TechniqueDetector.isJump(rise, jumpPower)) {
+                core.sessions.onJump(player.getUUID());
+            }
         });
     }
 
@@ -385,13 +393,15 @@ public final class CombatHooks {
     public static void pushed(ServerPlayer player, Vec3 push) {
         if (!TechniqueDetector.isLunge(push.horizontalDistance())) return;
         guard(() -> {
-            if (!ignored(player) && isSpear(player.getMainHandItem())) core.sessions.onSpearLunge(player.getUUID());
+            if (!ignored(player) && !fake(player) && isSpear(player.getMainHandItem())) {
+                core.sessions.onSpearLunge(player.getUUID());
+            }
         });
     }
 
     public static void pearlLanded(ServerPlayer player) {
         guard(() -> {
-            if (!ignored(player)) core.sessions.onPearlLanded(player.getUUID());
+            if (!ignored(player) && !fake(player)) core.sessions.onPearlLanded(player.getUUID());
         });
     }
 
@@ -400,7 +410,7 @@ public final class CombatHooks {
             if (block != Blocks.COBWEB) return;
             GlobalPos web = GlobalPos.of(player.level().dimension(), pos.immutable());
             cobwebs.remove(web); // a web stood here before and was broken
-            if (ignored(player)) return;
+            if (ignored(player) || fake(player)) return;
             Vec3 center = Vec3.atCenterOf(pos);
             double nearest = Double.POSITIVE_INFINITY;
             for (UUID id : core.sessions.activeOpponents(player.getUUID())) {
@@ -417,7 +427,7 @@ public final class CombatHooks {
     /** Instant health from a potion: drunk or splashed on oneself, or splashed on someone else. */
     public static void instantHeal(ServerPlayer healer, ServerPlayer target) {
         guard(() -> {
-            if (ignored(healer) || ignored(target)) return;
+            if (fake(healer) || fake(target) || ignored(healer) || ignored(target)) return;
             if (healer == target) core.sessions.onHeal(target.getUUID(), healthFraction(target));
             else core.sessions.onHealedOther(healer.getUUID(), target.getUUID());
         });
@@ -441,7 +451,7 @@ public final class CombatHooks {
     /** Called right before the inventory is dropped. */
     public static void playerDying(ServerPlayer player, DamageSource source) {
         guard(() -> {
-            if (killingLogger || !core.sessions.isInCombat(player.getUUID())) return;
+            if (killingLogger || fake(player) || !core.sessions.isInCombat(player.getUUID())) return;
             if (source.is(DamageTypes.GENERIC_KILL)) {
                 core.sessions.cancel(player.getUUID(), VoidReason.KILL_COMMAND);
                 return;
@@ -460,7 +470,7 @@ public final class CombatHooks {
 
     public static void slotChanged(ServerPlayer player, int from, int to) {
         guard(() -> {
-            if (from == to) return;
+            if (from == to || fake(player)) return;
             core.sessions.onSlotSwap(player.getUUID(),
                     ItemConverter.convert(player.getInventory().getItem(from), null),
                     ItemConverter.convert(player.getInventory().getItem(to), null));
@@ -470,6 +480,7 @@ public final class CombatHooks {
     /** Food or potion finished (its effects are not applied yet), or an item thrown. */
     public static void itemConsumed(ServerPlayer player, String itemId) {
         guard(() -> {
+            if (fake(player)) return;
             if (ignored(player)) {
                 core.sessions.onActivity(player.getUUID());
                 return;
@@ -480,7 +491,9 @@ public final class CombatHooks {
     }
 
     public static void activity(ServerPlayer player) {
-        guard(() -> core.sessions.onActivity(player.getUUID()));
+        guard(() -> {
+            if (!fake(player)) core.sessions.onActivity(player.getUUID());
+        });
     }
 
     public static void blockInteraction(ServerPlayer playerOrNull) {
@@ -490,7 +503,9 @@ public final class CombatHooks {
 
     public static void entitySpawned(Entity entity) {
         if (entity instanceof AbstractArrow arrow && arrow.getOwner() instanceof ServerPlayer shooter) {
-            guard(() -> core.sessions.onShot(shooter.getUUID()));
+            guard(() -> {
+                if (!fake(shooter)) core.sessions.onShot(shooter.getUUID());
+            });
         }
         if (entity instanceof ThrownPotion potion && potion.getOwner() instanceof ServerPlayer thrower) {
             guard(() -> {
@@ -502,7 +517,7 @@ public final class CombatHooks {
         ServerPlayer placer = interacting;
         if (entity instanceof EndCrystal && placer != null) {
             guard(() -> {
-                if (!ignored(placer)) core.sessions.onCrystalPlaced(placer.getUUID());
+                if (!ignored(placer) && !fake(placer)) core.sessions.onCrystalPlaced(placer.getUUID());
             });
         }
         // Placed by hand on a rail: useItemOn is still running
@@ -590,6 +605,14 @@ public final class CombatHooks {
         }
     }
 
+    /**
+     * A fake player is treated like a mob. Kept apart from {@link #ignored}, which cancels the running fight of
+     * whoever it touches.
+     */
+    private static boolean fake(ServerPlayer p) {
+        return core.config.get().ignoreFakePlayers && FakePlayers.isFake(p);
+    }
+
     private static boolean ignored(ServerPlayer p) {
         return p.isCreative() || p.isSpectator();
     }
@@ -617,6 +640,7 @@ public final class CombatHooks {
         return p == null ? null : p.getUUID();
     }
 
+    /** The player behind the damage; null when there is none, or only a fake one. */
     private static ServerPlayer attackerOf(DamageSource source) {
         Entity e = source.getEntity();
         if (e instanceof OwnableEntity pet) e = pet.getOwner();
@@ -624,7 +648,7 @@ public final class CombatHooks {
         if (e == null && source.getDirectEntity() instanceof MinecartTNT cart && cartOwners.containsKey(cart)) {
             e = server.getPlayerList().getPlayer(cartOwners.get(cart));
         }
-        return e instanceof ServerPlayer p ? p : null;
+        return e instanceof ServerPlayer p && !fake(p) ? p : null;
     }
 
     private static DamageKind kindOf(DamageSource source) {

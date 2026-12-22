@@ -100,4 +100,24 @@ public final class FabricPvpTests implements FabricGameTest {
     public void adminIntervention(GameTestHelper h) {
         PvpScenarios.adminIntervention(h);
     }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void fakePlayers(GameTestHelper h) {
+        PvpScenarios.fakePlayers(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void fakePlayersInRealFights(GameTestHelper h) {
+        PvpScenarios.fakePlayersInRealFights(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void fakePlayerInASpar(GameTestHelper h) {
+        PvpScenarios.fakePlayerInASpar(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", batch = "fakePlayersSetting", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void fakePlayersSetting(GameTestHelper h) {
+        PvpScenarios.fakePlayersSetting(h);
+    }
 }
