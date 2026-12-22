@@ -1,16 +1,21 @@
 package dev.pvpanalysis.core.export;
 
 import com.google.gson.JsonObject;
+import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.cost.LossReport;
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.CombatStyleProfile;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.core.model.PlayerProfile;
+import dev.pvpanalysis.core.rating.KitClassifier;
+import dev.pvpanalysis.core.rating.KitStats;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.storage.StorageManager;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -22,6 +27,9 @@ public final class DossierBuilder {
     private static final class Dossier {
         UUID uuid;
         String name;
+        /** Only in the dossier of one kit; everything but Elo then covers the fights with this kit. */
+        CombatKit kit;
+        String confidence;
         int periodDays;
         long generatedAt;
         double skill;
@@ -38,6 +46,8 @@ public final class DossierBuilder {
         List<PlayerReview.MetricResult> strengths;
         List<PlayerReview.MetricResult> weaknesses;
         List<String> recommendations;
+        /** Only in the general dossier: every played kit by its key, over the stored samples and not the period. */
+        Map<String, KitSummary> kits;
 
         int fights;
         int validFights;
@@ -93,17 +103,59 @@ public final class DossierBuilder {
     private record Point(long timestamp, UUID fightId, Outcome outcome, double skill, double elo) {
     }
 
+    /** {@code fights} are the valid ones without repeat opponents, so they are the sum of the three outcomes. */
+    private record KitSummary(int fights, int wins, int losses, int draws, double skill, PvpTier tier,
+                              PvpTier provisionalTier, String confidence) {
+        static KitSummary of(PlayerProfile p, PvpConfig c) {
+            PvpTier tier = PvpTier.of(p, c);
+            return new KitSummary(p.validFights, p.wins, p.losses, p.draws, round(p.skill), tier,
+                    tier == PvpTier.UNRANKED ? PvpTier.forSkill(p.skill, c) : null,
+                    KitStats.confidence(p.samples, c).key);
+        }
+    }
+
+    /** What a dossier says about kits: either it is about one of them, or it sums up all of them. */
+    public static final class Kits {
+        private final CombatKit kit;
+        private final String confidence;
+        private final Map<String, KitSummary> summaries;
+
+        private Kits(CombatKit kit, String confidence, Map<String, KitSummary> summaries) {
+            this.kit = kit;
+            this.confidence = confidence;
+            this.summaries = summaries;
+        }
+
+        /** @param projection see {@link KitStats#project} */
+        public static Kits only(CombatKit kit, PlayerProfile projection, PvpConfig c) {
+            return new Kits(kit, KitStats.confidence(projection.samples, c).key, null);
+        }
+
+        public static Kits summary(PlayerProfile profile, PvpConfig c) {
+            Map<String, KitSummary> summaries = new LinkedHashMap<>();
+            for (CombatKit kit : CombatKit.values()) {
+                PlayerProfile p = KitStats.project(profile, kit, c);
+                if (!p.samples.isEmpty()) summaries.put(kit.key, KitSummary.of(p, c));
+            }
+            return new Kits(null, null, summaries);
+        }
+    }
+
     private DossierBuilder() {
     }
 
     /** @param fights the player's fights, newest first */
     public static JsonObject build(PlayerProfile profile, List<FightRecord> fights, int days, long now) {
-        return build(profile, fights, days, now, null);
+        return build(profile, fights, days, now, null, null);
     }
 
-    /** @param review added as tier, next_tier, strengths, weaknesses...; null leaves those keys out */
+    /**
+     * @param review added as tier, next_tier, strengths, weaknesses...; null leaves those keys out
+     * @param kits   for a single kit, the profile is its projection and other fights are skipped; null leaves the
+     *               keys about kits out
+     */
     public static JsonObject build(PlayerProfile profile, List<FightRecord> fights, int days, long now,
-                                   PlayerReview review) {
+                                   PlayerReview review, Kits kits) {
         Dossier d = new Dossier();
         d.uuid = profile.uuid;
         d.name = profile.name;
@@ -123,6 +175,17 @@ public final class DossierBuilder {
             d.strengths = review.strengths;
             d.weaknesses = review.weaknesses;
             d.recommendations = review.recommendations;
+        }
+        if (kits != null) {
+            d.kit = kits.kit;
+            d.confidence = kits.confidence;
+            d.kits = kits.summaries;
+        }
+        if (d.kit != null) {
+            fights = fights.stream().filter(f -> {
+                FightRecord.Participant p = f.participant(profile.uuid);
+                return p != null && KitClassifier.classify(p) == d.kit;
+            }).toList();
         }
         long since = now - days * 86_400_000L;
         d.lossReport = LossReport.of(profile.uuid, fights, since);

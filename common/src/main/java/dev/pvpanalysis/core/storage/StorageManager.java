@@ -6,9 +6,11 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.export.DatasetExporter;
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
+import dev.pvpanalysis.core.rating.KitClassifier;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -101,6 +103,7 @@ public final class StorageManager {
                 }
             }
         }
+        backfillKits();
     }
 
     /** Brings a profile from an older file format up to date. */
@@ -115,6 +118,72 @@ public final class StorageManager {
             for (FightSample s : p.samples) s.repeat = s.weight < 1;
             p.schemaVersion = 2;
         }
+        // Version 3 needs the history: see backfillKits
+    }
+
+    /**
+     * Version 3: gives the samples of older profiles the kit, outcome and techniques of their fights. Runs in
+     * {@link #load}, before anything is queued on the executors, so the history can be read right here.
+     *
+     * <p>This is the only read of the history that does not go through {@link #query}. It cannot leak fights from
+     * before a reset: it only fills samples the profile still has, and a reset removes those.
+     */
+    private void backfillKits() {
+        List<PlayerProfile> old = profiles.values().stream().filter(p -> p.schemaVersion < 3).toList();
+        if (old.isEmpty()) return;
+        // Fight time to player to samples. Both times are the same clock reading, so they are equal
+        Map<Long, Map<UUID, FightSample>> wanted = new HashMap<>();
+        int samples = 0;
+        for (PlayerProfile p : old) {
+            for (FightSample s : p.samples) {
+                if (s.timestamp <= 0 || s.kit != null || s.outcome != null || s.techniques != null) continue;
+                wanted.computeIfAbsent(s.timestamp, t -> new HashMap<>()).put(p.uuid, s);
+                samples++;
+            }
+        }
+        if (samples > 0) {
+            long started = System.nanoTime();
+            int[] matched = {0};
+            long oldest = wanted.keySet().stream().mapToLong(Long::longValue).min().orElseThrow();
+            try {
+                ReverseLines.read(historyFile, line -> {
+                    long time = timestampOf(line);
+                    // Unknown and too old times go through the full parse, like in query
+                    if (time >= oldest && !wanted.containsKey(time)) return true;
+                    FightRecord r = parse(line);
+                    if (r == null) return true;
+                    if (r.timestamp < oldest) return false;
+                    matched[0] += describeSamples(r, wanted.getOrDefault(r.timestamp, Map.of()));
+                    return true;
+                });
+            } catch (IOException e) {
+                // Still version 2: the next start tries again with the samples that are left
+                Constants.LOG.error("PvP kits of older fights could not be read, trying again on the next start", e);
+                return;
+            }
+            Constants.LOG.info("PvP kits: {} older fight samples, {} found in the history, {} ms", samples, matched[0],
+                    (System.nanoTime() - started) / 1_000_000);
+        }
+        for (PlayerProfile p : old) {
+            p.schemaVersion = 3;
+            save(p);
+        }
+    }
+
+    /** @return how many samples this fight described */
+    private static int describeSamples(FightRecord r, Map<UUID, FightSample> samples) {
+        int described = 0;
+        for (FightRecord.Participant p : r.participants) {
+            FightSample s = p == null || p.uuid == null ? null : samples.get(p.uuid);
+            if (s == null) continue;
+            try {
+                KitClassifier.describe(s, p);
+                described++;
+            } catch (RuntimeException e) {
+                Constants.LOG.warn("Fight {} has unusable data, its kit stays unknown", r.fightId);
+            }
+        }
+        return described;
     }
 
     public Collection<PlayerProfile> profiles() {
@@ -228,8 +297,9 @@ public final class StorageManager {
         });
     }
 
-    public Path dossierFile(UUID player, int days) {
-        return dossiersDir.resolve(player + "_" + days + "d.json");
+    /** @param kit null for the general dossier; a kit has a file of its own */
+    public Path dossierFile(UUID player, int days, CombatKit kit) {
+        return dossiersDir.resolve(player + "_" + days + "d" + (kit == null ? "" : "_" + kit.key) + ".json");
     }
 
     public void saveDossier(Path file, JsonObject dossier) {

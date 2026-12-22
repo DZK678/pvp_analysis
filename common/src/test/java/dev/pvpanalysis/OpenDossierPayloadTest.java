@@ -1,10 +1,13 @@
 package dev.pvpanalysis;
 
 import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.FightSample;
+import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.review.KitDossiers;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.core.text.Texts;
@@ -17,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,11 +61,54 @@ class OpenDossierPayloadTest {
     }
 
     private static DossierView roundTrip(DossierView v) {
-        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
-        OpenDossierPayload.CODEC.encode(buf, new OpenDossierPayload(v));
-        DossierView decoded = OpenDossierPayload.CODEC.decode(buf).view();
+        return roundTrip(overallOnly(v)).overall();
+    }
+
+    private static KitDossiers roundTrip(KitDossiers d) {
+        FriendlyByteBuf buf = encoded(d);
+        KitDossiers decoded = OpenDossierPayload.CODEC.decode(buf).dossiers();
         assertEquals(0, buf.readableBytes(), "the whole payload is read");
         return decoded;
+    }
+
+    private static FriendlyByteBuf encoded(KitDossiers d) {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        OpenDossierPayload.CODEC.encode(buf, new OpenDossierPayload(d));
+        return buf;
+    }
+
+    private static KitDossiers overallOnly(DossierView v) {
+        return new KitDossiers(v, List.of(), KitDossiers.OVERALL);
+    }
+
+    /** Every kit with everything measured, every technique, and weaknesses in need of long tips. */
+    static PlayerProfile veteran() {
+        PlayerProfile p = new PlayerProfile(UUID.randomUUID(), "SixteenLetters_1", 1234.56);
+        for (CombatKit kit : CombatKit.values()) {
+            for (int i = 0; i < 6; i++) {
+                FightSample s = KitStatsTest.add(p, kit, Outcome.LOSS, 0.31, 1);
+                s.critRate = 0.123;
+                s.critScore = s.comboScore = 0.2;
+                s.maxCombo = 2;
+                s.avgAttackCharge = 0.61;
+                s.chargedHits = 10;
+                s.avgRetotemTicks = 33.3;
+                s.retotems = s.failedRetotems = 1;
+                s.defense = 0.1;
+                s.healEfficiency = 0.2;
+                s.debuffsThrown = s.debuffMisses = 3;
+                for (String coefficient : List.of("mace", "shield_breaking", "crit", "totem_reliance", "aggression",
+                        "explosives", "ranged", "combo", "mobility", "sustain", "technique", "elytra_mace", "spear",
+                        "shield_parry", "retotem_speed", "cart", "attack_discipline", "jump_reset")) {
+                    s.style.put(coefficient, 0.9);
+                }
+                s.techniques = new TreeMap<>();
+                Texts.TECHNIQUE_NAMES.keySet().forEach(k -> s.techniques.put(k, 1234));
+                s.techniques.forEach((k, v) -> p.techniqueTotals.merge(k, v, Integer::sum));
+            }
+        }
+        FightProcessor.recompute(p, new PvpConfig());
+        return p;
     }
 
     @Test
@@ -151,19 +198,86 @@ class OpenDossierPayloadTest {
         assertEquals(32, decoded.recommendations().size());
         assertEquals(512, decoded.recommendations().get(0).fallback().length());
 
-        FriendlyByteBuf hostile = new FriendlyByteBuf(Unpooled.buffer());
-        OpenDossierPayload.CODEC.encode(hostile, new OpenDossierPayload(v));
         // Rewrite the first list length (style tags) to a huge value
-        FriendlyByteBuf forged = new FriendlyByteBuf(Unpooled.buffer());
         DossierView noTags = new DossierView(v.uuid(), v.name(), v.tier(), v.provisionalTier(), v.fightsToRank(),
                 v.nextTier(), v.targetTier(), v.tierProgress(), v.pointsToNextTier(), v.skill(), v.elo(),
                 v.peakElo(), v.validFights(), v.wins(), v.losses(), v.draws(), v.targetScore(), List.of(),
                 List.of(), List.of(), List.of(), List.of());
-        OpenDossierPayload.CODEC.encode(forged, new OpenDossierPayload(noTags));
-        int listsStart = forged.writerIndex() - 5;
+        FriendlyByteBuf forged = encoded(overallOnly(noTags));
+        int listsStart = forged.writerIndex() - 6; // five lists of the view and the kits
         forged.writerIndex(listsStart);
         forged.writeVarInt(1_000_000);
         assertThrows(DecoderException.class, () -> OpenDossierPayload.CODEC.decode(forged));
+    }
+
+    @Test
+    void idNamesTheFormatVersion() {
+        assertEquals("pvp_analysis:open_dossier_v3", OpenDossierPayload.TYPE.id().toString());
+    }
+
+    @Test
+    void everyTabSurvivesTheRoundTrip() {
+        KitDossiers d = KitDossiers.of(veteran(), c, "axe_shield");
+        assertEquals(CombatKit.values().length, d.kits().size());
+        KitDossiers decoded = roundTrip(d);
+        assertEquals(d, decoded);
+        assertEquals("axe_shield", decoded.selected());
+        assertEquals("kit.pvp_analysis.axe_shield", decoded.tab("axe_shield").label().key(), "translated on the client");
+    }
+
+    @Test
+    void playerWithoutKitsHasNoTabs() {
+        KitDossiers decoded = roundTrip(KitDossiers.of(profile(c, 12, 0.6), c, "sword"));
+        assertEquals(List.of(), decoded.kits());
+        assertEquals("overall", decoded.selected());
+    }
+
+    @Test
+    void unknownSelectedKeyFallsBackToOverall() {
+        KitDossiers d = KitDossiers.of(veteran(), c, "sword");
+        FriendlyByteBuf buf = encoded(d);
+        assertEquals("sword", buf.readUtf());
+        FriendlyByteBuf forged = new FriendlyByteBuf(Unpooled.buffer());
+        forged.writeUtf("kit_of_the_future");
+        forged.writeBytes(buf);
+        KitDossiers decoded = OpenDossierPayload.CODEC.decode(forged).dossiers();
+        assertEquals("overall", decoded.selected());
+        assertEquals(d.kits(), decoded.kits());
+    }
+
+    @Test
+    void hostileKitListsAreRefused() {
+        for (int size : new int[]{33, 1_000_000, -1}) {
+            FriendlyByteBuf forged = encoded(overallOnly(view(profile(c, 12, 0.6))));
+            forged.writerIndex(forged.writerIndex() - 1);
+            forged.writeVarInt(size);
+            assertThrows(DecoderException.class, () -> OpenDossierPayload.CODEC.decode(forged), size + " kits");
+        }
+        FriendlyByteBuf longKey = new FriendlyByteBuf(Unpooled.buffer());
+        longKey.writeUtf("x".repeat(513));
+        assertThrows(DecoderException.class, () -> OpenDossierPayload.CODEC.decode(longKey));
+    }
+
+    @Test
+    void longKitTextsAreCutWhenWritten() {
+        DossierView v = view(profile(c, 12, 0.6));
+        String huge = "x".repeat(2000);
+        KitDossiers.KitTab tab = new KitDossiers.KitTab("mace", Msg.literal(huge), huge, v);
+        KitDossiers decoded = roundTrip(new KitDossiers(v, Collections.nCopies(100, tab), "mace"));
+        assertEquals(32, decoded.kits().size());
+        assertEquals(512, decoded.kits().get(0).label().fallback().length());
+        assertEquals(512, decoded.kits().get(0).confidence().length());
+        assertEquals(v, decoded.kits().get(0).view());
+    }
+
+    @Test
+    void sevenFullViewsStayUnder64Kilobytes() {
+        KitDossiers d = KitDossiers.of(veteran(), c, "overall");
+        assertTrue(d.overall().metrics().stream().allMatch(DossierView.Metric::measured), "nothing is left out");
+        int bytes = encoded(d).readableBytes();
+        System.out.println("Full dossier payload: " + bytes + " bytes, overall alone "
+                + encoded(overallOnly(d.overall())).readableBytes());
+        assertTrue(bytes < 64 * 1024, bytes + " bytes");
     }
 
     @Test

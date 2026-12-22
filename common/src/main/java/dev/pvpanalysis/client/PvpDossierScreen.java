@@ -2,22 +2,31 @@ package dev.pvpanalysis.client;
 
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.review.KitDossiers;
 import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Texts;
 import dev.pvpanalysis.mc.Chat;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 /**
  * The dossier on a modded client: header with tier, Skill and Elo, the tier ladder with progress, core metrics on the
- * left and the review on the right. Sizes follow the GUI scale; both columns scroll when they do not fit.
+ * left and the review on the right. Sizes follow the GUI scale; both columns scroll when they do not fit. A strip of
+ * tabs above the header switches between all fights and the played kits; it is not there without kits.
  */
 public final class PvpDossierScreen extends Screen {
     private static final PvpTier[] LADDER = PvpTier.ranked();
@@ -32,19 +41,33 @@ public final class PvpDossierScreen extends Screen {
     private static final int RED = 0xFFFF6B6B;
     private static final int AQUA = 0xFF5FD3E6;
     private static final int TRACK = 0xFF2C2E3C;
+    /** Black: readable (4.5:1) on the colour of every tier. */
+    static final int BADGE_TEXT = 0xFF000000;
     private static final int PAD = 8;
     private static final int ROW = 13;
     private static final String ELLIPSIS = "...";
     private static final String TIP_MARKER = "» ";
-    /** Offsets from the top of the panel. */
+    /** In front of the tier of a kit, which rests on fewer fights than the player's own. */
+    private static final String APPROXIMATELY = "≈";
+    /** Offsets from the top of the panel, below the tab strip. */
     private static final int HEADER_HEIGHT = 58;
     private static final int LADDER_TOP = 63;
     private static final int COLUMNS_TOP = 92;
     private static final int COLUMN_TITLE_HEIGHT = 17;
 
-    private final DossierView view;
+    private final KitDossiers dossiers;
+    /** Keys and names of the tabs, overall first. */
+    private final List<String> tabKeys = new ArrayList<>();
+    private final List<Component> tabNames = new ArrayList<>();
+    /** The shown tab and its dossier; they stay when a resized window rebuilds the widgets. */
+    private int tab;
+    private DossierView view;
+    /** Null while every tab has a button of its own. */
+    private DossierGeometry.Pager pager;
     private int left;
+    /** Of the panel, and of the header under the tab strip. */
     private int top;
+    private int headerTop;
     private int panelWidth;
     private int panelHeight;
     private int columnsTop;
@@ -54,22 +77,116 @@ public final class PvpDossierScreen extends Screen {
     private int leftContent;
     private int rightContent;
 
-    public PvpDossierScreen(DossierView view) {
-        super(Component.translatable("screen.pvp_analysis.dossier.title", view.name()));
-        this.view = view;
+    public PvpDossierScreen(KitDossiers dossiers) {
+        super(Component.translatable("screen.pvp_analysis.dossier.title", dossiers.overall().name()));
+        this.dossiers = dossiers;
+        tabKeys.add(KitDossiers.OVERALL);
+        tabNames.add(Chat.of(Texts.kit(KitDossiers.OVERALL)));
+        for (KitDossiers.KitTab kit : dossiers.kits()) {
+            tabKeys.add(kit.key());
+            tabNames.add(Chat.of(kit.label()));
+        }
+        show(tabKeys.indexOf(dossiers.selected()));
+    }
+
+    private void show(int index) {
+        tab = index;
+        view = dossiers.view(tabKeys.get(index));
+        leftScroll = 0;
+        rightScroll = 0;
     }
 
     @Override
     protected void init() {
         panelWidth = Math.min(width - 16, 460);
-        panelHeight = Math.min(height - 16, 300);
+        boolean hasKits = !dossiers.kits().isEmpty();
+        panelHeight = DossierGeometry.panelHeight(height, hasKits);
         left = (width - panelWidth) / 2;
         top = (height - panelHeight) / 2;
-        columnsTop = top + COLUMNS_TOP;
+        headerTop = top + DossierGeometry.stripHeight(hasKits);
+        columnsTop = headerTop + COLUMNS_TOP;
         columnsBottom = top + panelHeight - 30;
         clampScroll();
+        pager = null;
+        if (hasKits) addTabs();
         addRenderableWidget(Button.builder(Component.translatable("screen.pvp_analysis.dossier.close"),
                 b -> onClose()).bounds(width / 2 - 50, top + panelHeight - 25, 100, 20).build());
+    }
+
+    private void addTabs() {
+        int x = left + PAD;
+        int total = panelWidth - PAD * 2;
+        List<DossierGeometry.Span> tabs = DossierGeometry.tabs(widths(tabNames), total);
+        for (int i = 0; i < tabs.size(); i++) {
+            int index = i;
+            addRenderableWidget(new StripButton(x, tabs.get(i), tabNames.get(i), () -> tab == index,
+                    () -> Component.translatable("gui.narrate.tab", tab != index ? tabNames.get(index)
+                            : Component.translatable("screen.pvp_analysis.dossier.tab_selected", tabNames.get(index))),
+                    () -> show(index)));
+        }
+        if (!tabs.isEmpty()) return;
+        pager = DossierGeometry.pager(widths(IntStream.range(0, tabNames.size()).mapToObj(this::pageName).toList()),
+                total);
+        addRenderableWidget(new StripButton(x, pager.previous(), Component.literal("◀"), () -> false,
+                () -> Component.translatable("screen.pvp_analysis.dossier.previous_tab", pageName(tab)),
+                () -> show(DossierGeometry.wrap(tab - 1, tabKeys.size()))));
+        addRenderableWidget(new StripButton(x, pager.next(), Component.literal("▶"), () -> false,
+                () -> Component.translatable("screen.pvp_analysis.dossier.next_tab", pageName(tab)),
+                () -> show(DossierGeometry.wrap(tab + 1, tabKeys.size()))));
+    }
+
+    /** "Crystal (2/5)" */
+    private Component pageName(int index) {
+        return Component.translatable("screen.pvp_analysis.dossier.page", tabNames.get(index), index + 1,
+                tabNames.size());
+    }
+
+    private int[] widths(List<Component> texts) {
+        return texts.stream().mapToInt(font::width).toArray();
+    }
+
+    /** A flat, focusable button of the tab strip: a tab, or an arrow of the pager. */
+    private final class StripButton extends AbstractButton {
+        private final BooleanSupplier selected;
+        private final Supplier<Component> narration;
+        private final Runnable action;
+
+        /** @param narration read again after a press, so the narrator tells what is shown now */
+        StripButton(int stripLeft, DossierGeometry.Span span, Component label, BooleanSupplier selected,
+                    Supplier<Component> narration, Runnable action) {
+            super(stripLeft + span.x(), top + 2, span.width(), DossierGeometry.STRIP_HEIGHT - 2, label);
+            this.selected = selected;
+            this.narration = narration;
+            this.action = action;
+        }
+
+        @Override
+        public void onPress() {
+            action.run();
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            boolean shown = selected.getAsBoolean();
+            int right = getX() + width;
+            int bottom = getY() + height;
+            // The selected tab has the colour of the header it belongs to
+            g.fill(getX(), getY(), right, bottom, shown ? HEADER_BG : isHovered() ? TRACK : CARD);
+            if (shown) g.fill(getX(), getY(), right, getY() + 1, GOLD);
+            if (isFocused()) g.renderOutline(getX(), getY(), width, height, 0xFFFFFFFF);
+            g.drawString(font, getMessage(), getX() + (width - font.width(getMessage())) / 2, getY() + 3,
+                    shown ? GOLD : isHoveredOrFocused() ? TEXT : MUTED, false);
+        }
+
+        @Override
+        protected MutableComponent createNarrationMessage() {
+            return narration.get().copy();
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
     }
 
     @Override
@@ -81,13 +198,18 @@ public final class PvpDossierScreen extends Screen {
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
         g.fill(left, top, left + panelWidth, top + panelHeight, BG);
-        g.fill(left, top, left + panelWidth, top + HEADER_HEIGHT, HEADER_BG);
+        g.fill(left, headerTop, left + panelWidth, headerTop + HEADER_HEIGHT, HEADER_BG);
         g.renderOutline(left, top, panelWidth, panelHeight, BORDER);
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
+        if (pager != null) {
+            FormattedCharSequence page = fit(pageName(tab), pager.label().width());
+            g.drawString(font, page, left + PAD + pager.label().x() + (pager.label().width() - font.width(page)) / 2,
+                    top + 5, GOLD, false);
+        }
         renderHeader(g);
         renderLadder(g);
         int columnWidth = (panelWidth - PAD * 3) / 2;
@@ -105,8 +227,9 @@ public final class PvpDossierScreen extends Screen {
     }
 
     private void renderHeader(GuiGraphics g) {
+        KitDossiers.KitTab kit = dossiers.tab(tabKeys.get(tab));
         int x = left + PAD;
-        int y = top + PAD;
+        int y = headerTop + PAD;
         g.pose().pushPose();
         g.pose().translate(x, y, 0);
         g.pose().scale(1.5f, 1.5f, 1);
@@ -114,18 +237,30 @@ public final class PvpDossierScreen extends Screen {
         g.pose().popPose();
         int right = left + panelWidth - PAD;
         int badgeX = x + (int) (font.width(view.name()) * 1.5f) + 8;
-        String tier = view.tier();
+        boolean ranked = view.provisionalTier() == null;
+        String tier = kit != null && ranked ? APPROXIMATELY + view.tier() : view.tier();
         int badgeWidth = font.width(tier) + 8;
-        g.fill(badgeX, y - 1, badgeX + badgeWidth, y + 12, tierColor(tier));
-        g.drawString(font, tier, badgeX + 4, y + 2, 0xFF101016, false);
-        if (view.provisionalTier() != null) {
-            int noteX = badgeX + badgeWidth + 6;
-            g.drawString(font, fit(Component.translatable("screen.pvp_analysis.dossier.provisional",
-                    view.provisionalTier(), view.fightsToRank()), right - noteX), noteX, y + 2, MUTED, false);
+        g.fill(badgeX, y - 1, badgeX + badgeWidth, y + 12, tierColor(view.tier()));
+        g.drawString(font, tier, badgeX + 4, y + 2, BADGE_TEXT, false);
+        MutableComponent note = Component.empty();
+        if (kit != null) {
+            note.append(Component.translatable("screen.pvp_analysis.dossier.kit_fights",
+                    Chat.of(Texts.confidence(kit.confidence())), view.validFights()));
+            if (!ranked) note.append(" · ");
         }
+        if (!ranked) {
+            note.append(Component.translatable("screen.pvp_analysis.dossier.provisional",
+                    view.provisionalTier(), view.fightsToRank()));
+        }
+        int noteX = badgeX + badgeWidth + 6;
+        g.drawString(font, fit(note, right - noteX), noteX, y + 2, MUTED, false);
 
-        Component stats = Component.translatable("screen.pvp_analysis.dossier.stats", num(view.skill()),
-                num(view.elo()), num(view.peakElo()), view.validFights(), view.wins(), view.losses(), view.draws());
+        // There is no Elo per kit. The fights of a kit are already next to its tier
+        Component stats = kit == null
+                ? Component.translatable("screen.pvp_analysis.dossier.stats", num(view.skill()), num(view.elo()),
+                num(view.peakElo()), view.validFights(), view.wins(), view.losses(), view.draws())
+                : Component.translatable("screen.pvp_analysis.dossier.stats_kit", num(view.skill()), view.wins(),
+                view.losses(), view.draws(), num(view.elo()), num(view.peakElo()));
         g.drawString(font, fit(stats, right - x), x, y + 16, TEXT, false);
 
         Component progress = view.nextTier() == null
@@ -158,7 +293,7 @@ public final class PvpDossierScreen extends Screen {
     /** LT6 → HT1 with the reached tiers filled, the current one highlighted and a bar up to the player's place on it. */
     private void renderLadder(GuiGraphics g) {
         int x = left + PAD;
-        int y = top + LADDER_TOP;
+        int y = headerTop + LADDER_TOP;
         int total = panelWidth - PAD * 2;
         int gap = 2;
         PvpTier current = PvpTier.byName(view.provisionalTier() != null ? view.provisionalTier() : view.tier());

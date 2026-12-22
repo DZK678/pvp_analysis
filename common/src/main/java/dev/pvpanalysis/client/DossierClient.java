@@ -46,6 +46,6 @@ public final class DossierClient {
 
     /** Client thread. */
     public static void open(OpenDossierPayload payload) {
-        Minecraft.getInstance().setScreen(new PvpDossierScreen(payload.view()));
+        Minecraft.getInstance().setScreen(new PvpDossierScreen(payload.dossiers()));
     }
 }

@@ -147,4 +147,92 @@ class DossierGeometryTest {
         assertEquals(0, DossierGeometry.clampScroll(-5, 150, 100));
         assertEquals(30, DossierGeometry.clampScroll(30, 150, 100));
     }
+
+    /** Overall and six kits: about as wide as in English, as in Ukrainian, and far too long. */
+    private static final int[] SHORT = {39, 36, 27, 30, 18, 66, 32};
+    private static final int[] MEDIUM = {47, 49, 40, 26, 18, 72, 22};
+    private static final int[] LONG = {90, 120, 80, 110, 70, 160, 95};
+
+    private static void assertInside(List<DossierGeometry.Span> spans, int total) {
+        int previousEnd = 0;
+        for (DossierGeometry.Span s : spans) {
+            assertTrue(s.x() >= previousEnd, "overlap in " + spans + " at " + total);
+            assertTrue(s.width() > 0, spans + " at " + total);
+            previousEnd = s.end();
+        }
+        assertTrue(previousEnd <= total, spans + " leaves the panel at " + total);
+    }
+
+    @Test
+    void kitTabsNeverOverlapOrLeaveThePanel() {
+        for (int[] labels : new int[][]{SHORT, MEDIUM, LONG}) {
+            for (int count = 2; count <= labels.length; count++) {
+                int[] widths = Arrays.copyOf(labels, count);
+                for (int total = 288; total <= 444; total++) {
+                    List<DossierGeometry.Span> tabs = DossierGeometry.tabs(widths, total);
+                    assertInside(tabs, total);
+                    if (!tabs.isEmpty()) {
+                        assertEquals(count, tabs.size(), "all of them or none");
+                        assertEquals(0, tabs.get(0).x());
+                        for (int i = 0; i < count; i++) {
+                            assertTrue(tabs.get(i).width() >= widths[i] + 4, "room around the label");
+                        }
+                    }
+                    DossierGeometry.Pager pager = DossierGeometry.pager(widths, total);
+                    assertInside(List.of(pager.previous(), pager.label(), pager.next()), total);
+                    assertTrue(pager.label().width() >= 200 || pager.label().width() >= Arrays.stream(widths).max()
+                            .orElseThrow(), "room for the label");
+                }
+            }
+        }
+    }
+
+    @Test
+    void pagerIsUsedExactlyWhenTheTabsDoNotFit() {
+        assertTrue(DossierGeometry.tabs(SHORT, 288).isEmpty());
+        assertFalse(DossierGeometry.tabs(SHORT, 395).isEmpty());
+        assertFalse(DossierGeometry.tabs(SHORT, 444).isEmpty());
+        assertTrue(DossierGeometry.tabs(LONG, 444).isEmpty());
+        assertFalse(DossierGeometry.tabs(new int[]{39, 36}, 288).isEmpty(), "two tabs fit in a small window");
+        int needed = DossierGeometry.tabs(SHORT, 444).get(6).end();
+        assertFalse(DossierGeometry.tabs(SHORT, needed).isEmpty());
+        assertTrue(DossierGeometry.tabs(SHORT, needed - 1).isEmpty());
+    }
+
+    @Test
+    void pagerWrapsAround() {
+        assertEquals(1, DossierGeometry.wrap(0 + 1, 7));
+        assertEquals(0, DossierGeometry.wrap(6 + 1, 7));
+        assertEquals(6, DossierGeometry.wrap(0 - 1, 7));
+    }
+
+    @Test
+    void tabStripMakesThePanelTallerByItsOwnHeight() {
+        assertEquals(300, DossierGeometry.panelHeight(600, false));
+        assertEquals(316, DossierGeometry.panelHeight(600, true));
+        assertEquals(224, DossierGeometry.panelHeight(240, false));
+        assertEquals(224, DossierGeometry.panelHeight(240, true), "never past the window");
+        assertEquals(0, DossierGeometry.stripHeight(false), "without kits nothing moves");
+        assertEquals(16, DossierGeometry.stripHeight(true));
+    }
+
+    @Test
+    void badgeTextIsReadableOnEveryTierColour() {
+        assertEquals(0xFF000000, PvpDossierScreen.BADGE_TEXT); // a constant: the screen itself is not loaded
+        for (PvpTier tier : PvpTier.values()) {
+            double contrast = (luminance(tier.color()) + 0.05) / (luminance(PvpDossierScreen.BADGE_TEXT) + 0.05);
+            assertTrue(contrast >= 4.5, tier + ": " + contrast);
+        }
+    }
+
+    /** Relative luminance as in WCAG 2. */
+    private static double luminance(int rgb) {
+        double[] weights = {0.2126, 0.7152, 0.0722};
+        double sum = 0;
+        for (int i = 0; i < 3; i++) {
+            double v = (rgb >> 16 - 8 * i & 0xFF) / 255.0;
+            sum += weights[i] * (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+        }
+        return sum;
+    }
 }

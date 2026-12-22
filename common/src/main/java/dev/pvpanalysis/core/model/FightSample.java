@@ -44,4 +44,12 @@ public final class FightSample {
     public Double defense;
     public Double healEfficiency;
     public Map<String, Double> style = new TreeMap<>();
+
+    // Only for the statistics per kit (see KitStats): no rating formula may read these
+    /** Null when no kit fits, and in old samples whose fight is no longer in the history. */
+    public CombatKit kit;
+    /** Null only in those old samples. */
+    public Outcome outcome;
+    /** Techniques of this fight by their lowercase name; null when there were none. */
+    public Map<String, Integer> techniques;
 }

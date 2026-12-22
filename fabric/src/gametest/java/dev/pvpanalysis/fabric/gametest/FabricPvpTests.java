@@ -57,6 +57,16 @@ public final class FabricPvpTests implements FabricGameTest {
     }
 
     @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void kitOfAFight(GameTestHelper h) {
+        PvpScenarios.kitOfAFight(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void kitMenu(GameTestHelper h) {
+        PvpScenarios.kitMenu(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
     public void interruptedActions(GameTestHelper h) {
         PvpScenarios.interruptedActions(h);
     }
