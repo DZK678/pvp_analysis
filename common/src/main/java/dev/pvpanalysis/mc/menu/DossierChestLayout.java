@@ -134,7 +134,8 @@ public final class DossierChestLayout {
         KitDossiers.KitTab kit = dossiers.tab(button.key);
         String name = Texts.kit(button.key).english();
         if (kit == null && !button.key.equals(KitDossiers.OVERALL)) {
-            return named(new ItemStack(Items.GRAY_DYE), text(name, ChatFormatting.GRAY), List.of(gray("No fights yet")));
+            return named(new ItemStack(Items.GRAY_DYE), text(name, ChatFormatting.GRAY),
+                    List.of(gray("No fights yet")));
         }
         DossierView v = dossiers.view(button.key);
         List<Component> lore = new ArrayList<>();

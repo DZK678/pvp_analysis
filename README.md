@@ -18,6 +18,7 @@
 - **Anti-farm rules:** AFK kills don't count, and repeat fights against the same opponent don't change Elo.
 - **1v1 and group fights:** Elo for a kill is split by damage share.
 - **Dossier menu:** `/pvp menu` puts tier, progress, metrics and the review in one window: a chest menu on vanilla clients, a custom screen with the mod. See [Dossier menu](#dossier-menu).
+- **Statistics per kit:** every fight counts as Crystal, Mace, Spear, SMP, Axe & Shield or Sword, each with its own approximate tier. See [Combat kits](#combat-kits).
 - **Training spars:** two players agree with `/pvp spar` and get a full breakdown of every fight, with no effect on ratings. See [Sparring](#sparring).
 - **Fair data only:** fights with OP gear, `/kill` or Creative players never reach the ratings. See [Fights that never count](#fights-that-never-count).
 - **Silent by default:** players get no messages unless they run a command or take part in a spar.
@@ -45,14 +46,14 @@ All server text is sent as translation keys with an English fallback. Vanilla cl
 |---|---|---|
 | `/pvp stats [player]` | Own: everyone, others: OP | Skill Score, tier, Elo, style and average metrics |
 | `/pvp review [player]` | Own: everyone, others: OP | Tier, progress to the next tier, strengths, weaknesses and tips |
-| `/pvp menu [player]` | Own: everyone, others: OP | Opens the dossier menu: custom screen with the mod, chest menu without. See [Dossier menu](#dossier-menu) |
+| `/pvp menu [player] [kit]` | Own: everyone, others: OP | Opens the dossier menu: custom screen with the mod, chest menu without. A kit opens its tab first; for your own, write your name: `/pvp menu <your name> mace`. See [Dossier menu](#dossier-menu) |
 | `/pvp top [skill\|elo]` | Everyone | Leaderboard with tiers (requires 5 valid fights) |
 | `/pvp last [player]` | Own: everyone, others: OP | Breakdown of the last fight |
 | `/pvp losses [player] [24h\|7d\|30d]` | Own: everyone, others: OP | Resources spent and loot lost; any `<N>h` or `<N>d` works |
 | `/pvp spar [player]` | Everyone | Asks a player to spar, or shows the running spar and open requests. See [Sparring](#sparring) |
 | `/pvp spar accept\|decline [player]` | Everyone | Answers a request; the name is only needed when there are several |
 | `/pvp spar off` | Everyone | Ends the spar for both players |
-| `/pvp dossier <player> [7d\|30d]` | OP | Saves a JSON dossier and sends it to the webhook, if enabled; whole days only (`<N>d`) |
+| `/pvp dossier <player> [7d\|30d] [kit]` | OP | Saves a JSON dossier and sends it to the webhook, if enabled; whole days only (`<N>d`). With a kit, only the fights with that kit |
 | `/pvp export-dataset` | OP | Saves an anonymous copy of the fight history. See [Sharing a dataset](#sharing-a-dataset) |
 | `/pvp config [key] [value]` | OP | Shows or changes settings without a restart; with no key, lists every setting |
 | `/pvp reset <player>` | OP | Starts one player over, online or offline, by name or UUID. See [Resetting statistics](#resetting-statistics) |
@@ -208,16 +209,36 @@ Every tier number has its own colour, brighter from `LT` to `HT`; `UNRANKED` is 
 
 Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness. Crits are scored on the same curve as in Mechanics. While strong combos carry a player's style, crits below the target are shown without a score instead of as a failure. Players with no shield in any known fight are not told to use one. If at least 40% of 3 or more debuff potions missed or also hit the thrower, there is a tip for that too.
 
+## Combat kits
+
+Each player's side of a fight belongs to at most one kit, so two opponents can have different ones. The first rule that matches decides:
+
+1. **Crystal, Mace or Spear:** at least 35% of the damage you dealt came from explosions (crystals and anchors, not TNT minecarts), the mace or the spear. The largest share wins. A mace or spear you only carried changes nothing.
+2. **Crystal:** you dealt less than 4 damage, but carried end crystals with obsidian or a respawn anchor.
+3. **SMP:** you carried or used at least two different kinds of supplies: totems, golden apples, ender pearls, potions, experience bottles, wind charges, cobwebs.
+4. **Axe & Shield:** an axe together with a shield (or a shield you disabled), or an axe and no sword.
+5. **Sword:** a sword.
+6. Anything else counts only in **Overall**.
+
+A kit has its own Skill Score, tier, metrics, review and win/loss record, calculated with the usual formulas from its fights alone. They never affect your real Skill Score, tier or Elo.
+
+- **`≈`** in front of a kit's tier means approximate: it rests on fewer fights than your own tier. Below `minFightsForTier` valid fights (5 by default) the kit is `UNRANKED`, with a provisional tier.
+- **Confidence** shows how much data is behind it. It adds up the weights of the kit's fights, so very short fights and repeat opponents add little: low below 5, medium from 5, high from 15 (one and three times `minFightsForTier`).
+- **Elo** is always the overall one; there is no Elo per kit.
+- Kits cover the last 400 rated fights at most, so their totals can be lower than the Overall ones. Combat logs that gave no Skill Score count only in Overall.
+
+The kits of older fights are filled in from `fights_history.jsonl` once, on the first start with this version. That start takes longer on a server with a large history: about 7 seconds in a test with 900 MB. Fights that are no longer in the file count only in Overall.
+
 ## Dossier menu
 
 `/pvp menu [player]` shows the same data as `/pvp stats` and `/pvp review` in one window. Players can also click **[Open menu]** under the output of those two commands. What opens depends on the client:
 
-- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the ladder of 18 tiers `LT6 → MT6 → HT6 → … → HT1` with your tier highlighted in its colour (muted while it is provisional) and a bar showing progress to the next one. In a narrow window (a GUI under about 426 pixels wide) only your tier, the `LT` tiers and `HT1` are labelled. The tier badge next to the name has the tier's colour too. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. Crits and shield parries have no bar: they are informational parts of Mechanics, not review metrics. The right column has strengths, the three biggest weaknesses at most with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it.
-- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier, its name in the tier's colour, and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits, informational, never coloured), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (top weaknesses, up to three), book (tips). A green name means the metric is at the target tier, red means below, yellow means not scored, grey means no data. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
+- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the ladder of 18 tiers `LT6 → MT6 → HT6 → … → HT1` with your tier highlighted in its colour (muted while it is provisional) and a bar showing progress to the next one. In a narrow window (a GUI under about 426 pixels wide) only your tier, the `LT` tiers and `HT1` are labelled. The tier badge next to the name has the tier's colour too. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. Crits and shield parries have no bar: they are informational parts of Mechanics, not review metrics. The right column has strengths, the three biggest weaknesses at most with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it. Once you have fights with a [kit](#combat-kits), tabs above the header switch between Overall and each kit you have played. In a narrow window they become `◀ Crystal (2/5) ▶`. The tabs also work with `Tab` and `Enter`. A kit tab shows its approximate tier (`≈`), the confidence, the number of fights and the overall Elo.
+- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier, its name in the tier's colour, and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits, informational, never coloured), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (top weaknesses, up to three), book (tips). A green name means the metric is at the target tier, red means below, yellow means not scored, grey means no data. Bottom row: buttons for Overall (compass), Crystal (end crystal), Mace (mace), Spear (trident), SMP (totem), Axe & Shield (iron axe) and Sword (diamond sword), with the approximate tier, fights and confidence. A click switches the page in place, and the selected button glints. A kit with no fights is a grey dye. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
 
 **Open PvP dossier** opens your own dossier with a key. It's unbound by default; set it in *Options → Controls → Key Binds → PvP Analysis*. It needs the same permission as `/pvp menu` and works once a second at most.
 
-Under the hood the server sends the data in the `pvp_analysis:open_dossier_v2` packet and the hotkey uses `pvp_analysis:request_dossier`. Both are optional (registered as optional on NeoForge, sent only to clients that support them on Fabric), so vanilla clients never get kicked over them.
+Under the hood the server sends the data in the `pvp_analysis:open_dossier_v3` packet, all kits at once, and the hotkey uses `pvp_analysis:request_dossier`. Both are optional (registered as optional on NeoForge, sent only to clients that support them on Fabric), so vanilla clients never get kicked over them. If the client and the server have versions of the mod with different packets, the chest menu opens instead, and the hotkey still works.
 
 ## Techniques and metrics
 
@@ -397,6 +418,7 @@ Data is stored in `pvp_analysis/` in the server root (the game folder in singlep
 | `players/<uuid>.json` | Player profiles |
 | `fights_history.jsonl` | One finished fight per line, including invalid ones (`"valid": false`) |
 | `dossiers/<uuid>_<N>d.json` | Exported dossiers |
+| `dossiers/<uuid>_<N>d_<kit>.json` | Exported dossiers of one kit |
 | `exports/dataset-<time>.jsonl` | Anonymous datasets: a metadata line, then one fight per line |
 | `backups/reset-<time>/` | Profiles and history from before a `/pvp reset all` |
 
@@ -465,7 +487,26 @@ The mod sends valid fights and exported dossiers as JSON `POST` requests. If a t
 }
 ```
 
-`next_tier` and `points_to_next_tier` are left out at `HT1`. An `UNRANKED` dossier adds `fights_to_rank`. `unit` is `ratio` (0 to 1) or `ticks` (lower is better), and `gap` is always the distance between `value` and `target`. The token is stored in the config as plain text, so restrict access to that file.
+`next_tier` and `points_to_next_tier` are left out at `HT1`. An `UNRANKED` dossier adds `fights_to_rank`. `unit` is `ratio` (0 to 1) or `ticks` (lower is better), and `gap` is always the distance between `value` and `target`.
+
+A dossier without a kit also has `kits`, with one entry per kit played:
+
+```json
+{
+  "kits": {
+    "crystal": {"fights": 21, "wins": 18, "losses": 3, "draws": 0, "skill": 565.6, "tier": "MT4", "confidence": "high"},
+    "mace": {"fights": 3, "wins": 2, "losses": 1, "draws": 0, "skill": 561.4, "tier": "UNRANKED", "provisional_tier": "MT4", "confidence": "low"}
+  }
+}
+```
+
+The keys are `crystal`, `mace`, `spear`, `smp`, `axe_shield` and `sword`. These numbers cover the stored fights (up to 400), not the period of the dossier; `fights` counts valid ones without repeat opponents. `provisional_tier` is only there for `UNRANKED`.
+
+`/pvp dossier <player> 30d crystal` saves a dossier of one kit. It has `kit` and `confidence` instead of `kits`, and everything except Elo (`elo`, `peak_elo`, `elo_change`) describes that kit alone.
+
+> **Webhook consumers:** a kit dossier arrives as the same `player_dossier` event. Check `kit`: if it is present, don't store the dossier as the player's general one.
+
+The token is stored in the config as plain text, so restrict access to that file.
 
 ## Building from source
 
