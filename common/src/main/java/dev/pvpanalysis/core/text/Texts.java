@@ -42,6 +42,16 @@ public final class Texts {
         return name(TECHNIQUE_NAMES, key);
     }
 
+    /** The name of a dossier tab: a {@code CombatKit} by its key, or overall. */
+    public static Msg kit(String key) {
+        return name(KIT_NAMES, key);
+    }
+
+    /** "Low confidence" and so on, by the key of a {@code KitStats.Confidence}. */
+    public static Msg confidence(String key) {
+        return name(CONFIDENCE_NAMES, key);
+    }
+
     /** Profiles may hold keys of another mod version: those are shown readable but untranslated. */
     private static Msg name(Map<String, Text> names, String key) {
         Text text = names.get(key);
@@ -241,6 +251,25 @@ public final class Texts {
     public static final Text METRIC_CONSISTENCY = new Text("metric.pvp_analysis.consistency", "Consistency");
     public static final Text METRIC_MACE = new Text("metric.pvp_analysis.mace_techniques", "Mace techniques");
     public static final Text METRIC_SPEAR = new Text("metric.pvp_analysis.spear_techniques", "Spear techniques");
+
+    // ---- Kits ----
+    /** Every {@code CombatKit} and the tab with all fights. */
+    public static final Map<String, Text> KIT_NAMES = named("kit",
+            "overall", "Overall",
+            "crystal", "Crystal",
+            "mace", "Mace",
+            "spear", "Spear",
+            "smp", "SMP",
+            "axe_shield", "Axe & Shield",
+            "sword", "Sword");
+    /** Every {@code KitStats.Confidence}. */
+    public static final Map<String, Text> CONFIDENCE_NAMES = named("confidence",
+            "low", "Low confidence",
+            "medium", "Medium confidence",
+            "high", "High confidence");
+    public static final Text KIT_UNKNOWN = t("kit.unknown", "Unknown kit: %s");
+    /** The kit, then the player. */
+    public static final Text KIT_NO_FIGHTS = t("kit.no_fights", "No %s fights recorded for %s");
 
     // ---- Style tags and techniques ----
     public static final Text TECHNIQUE_COUNT = t("technique_count", "%s ×%s");

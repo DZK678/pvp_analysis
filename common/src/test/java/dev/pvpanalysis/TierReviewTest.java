@@ -221,7 +221,7 @@ class TierReviewTest {
     @Test
     void dossierCarriesTheReview() {
         PlayerProfile p = profile(List.of(sample(0.6), sample(0.6), sample(0.6), sample(0.6), sample(0.6)));
-        JsonObject d = DossierBuilder.build(p, List.of(), 7, 0, PlayerReviewAnalyzer.analyze(p, c));
+        JsonObject d = DossierBuilder.build(p, List.of(), 7, 0, PlayerReviewAnalyzer.analyze(p, c), null);
         assertEquals("HT4", d.get("tier").getAsString());
         assertEquals("LT3", d.get("next_tier").getAsString());
         assertEquals(30, d.get("points_to_next_tier").getAsDouble(), 1e-9);

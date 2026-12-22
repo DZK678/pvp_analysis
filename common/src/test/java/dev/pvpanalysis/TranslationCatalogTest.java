@@ -2,7 +2,10 @@ package dev.pvpanalysis;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.pvpanalysis.core.model.CombatKit;
+import dev.pvpanalysis.core.rating.KitStats;
 import dev.pvpanalysis.core.rating.StyleCalculator;
+import dev.pvpanalysis.core.review.KitDossiers;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import dev.pvpanalysis.core.technique.Technique;
 import dev.pvpanalysis.core.text.Msg;
@@ -44,6 +47,8 @@ class TranslationCatalogTest {
         }
         out.addAll(Texts.STYLE_TAGS.values());
         out.addAll(Texts.TECHNIQUE_NAMES.values());
+        out.addAll(Texts.KIT_NAMES.values());
+        out.addAll(Texts.CONFIDENCE_NAMES.values());
         return out;
     }
 
@@ -95,6 +100,30 @@ class TranslationCatalogTest {
         assertEquals(Arrays.stream(Technique.values()).map(t -> t.name().toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet()), Texts.TECHNIQUE_NAMES.keySet());
         assertEquals("future tag", Texts.styleTag("future_tag").english(), "a key of a newer version");
+    }
+
+    @Test
+    void everyKitAndConfidenceHasAName() throws Exception {
+        List<String> tabs = new ArrayList<>(List.of(KitDossiers.OVERALL));
+        for (CombatKit kit : CombatKit.values()) tabs.add(kit.key);
+        assertEquals(tabs, List.copyOf(Texts.KIT_NAMES.keySet()));
+        assertEquals(Arrays.stream(KitStats.Confidence.values()).map(c -> c.key).toList(),
+                List.copyOf(Texts.CONFIDENCE_NAMES.keySet()));
+        assertEquals(List.of("Overall", "Crystal", "Mace", "Spear", "SMP", "Axe & Shield", "Sword"),
+                tabs.stream().map(k -> Texts.kit(k).english()).toList());
+        JsonObject uk = lang("uk_ua");
+        assertEquals(List.of("Загалом", "Кристали", "Булава", "Спис", "SMP", "Сокира й щит", "Меч"),
+                tabs.stream().map(k -> uk.get(Texts.kit(k).key()).getAsString()).toList());
+        assertEquals("future kit", Texts.kit("future_kit").english(), "a key of a newer version");
+    }
+
+    /** Every screen text is really used by the client screen. */
+    @Test
+    void noUnusedScreenKeys() throws Exception {
+        String screen = Files.readString(Path.of("src/main/java/dev/pvpanalysis/client/PvpDossierScreen.java"));
+        for (String key : lang("en_us").keySet()) {
+            if (key.startsWith("screen.")) assertTrue(screen.contains('"' + key + '"'), "unused: " + key);
+        }
     }
 
     @Test

@@ -12,11 +12,13 @@ import dev.pvpanalysis.core.export.DatasetExporter;
 import dev.pvpanalysis.core.export.DossierBuilder;
 import dev.pvpanalysis.core.export.Environment;
 import dev.pvpanalysis.core.export.WebhookExporter;
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
 import dev.pvpanalysis.core.rating.FightProcessor;
+import dev.pvpanalysis.core.rating.KitStats;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
@@ -220,15 +222,27 @@ public final class PvpAnalysis {
                 .sorted(order.reversed()).limit(c.topSize).toList();
     }
 
-    /** Builds the dossier, writes it to disk and posts it to the webhook when enabled. */
     public CompletableFuture<Path> exportDossier(PlayerProfile profile, int days) {
+        return exportDossier(profile, days, null);
+    }
+
+    /**
+     * Builds the dossier, writes it to disk and posts it to the webhook when enabled.
+     *
+     * @param kit only the fights with this kit; null for all of them and a summary of every kit
+     */
+    public CompletableFuture<Path> exportDossier(PlayerProfile profile, int days, CombatKit kit) {
         long now = clock.getAsLong();
+        PvpConfig c = config.get();
         // Copied on the calling thread: the profile keeps changing while history is read
-        PlayerProfile copy = StorageManager.GSON.fromJson(StorageManager.GSON.toJson(profile), PlayerProfile.class);
-        PlayerReview review = PlayerReviewAnalyzer.analyze(copy, config.get());
+        PlayerProfile copy = kit != null ? KitStats.project(profile, kit, c)
+                : StorageManager.GSON.fromJson(StorageManager.GSON.toJson(profile), PlayerProfile.class);
+        PlayerReview review = PlayerReviewAnalyzer.analyze(copy, c);
+        DossierBuilder.Kits kits = kit != null ? DossierBuilder.Kits.only(kit, copy, c)
+                : DossierBuilder.Kits.summary(copy, c);
         return storage.fightsSince(profile.uuid, now - days * DAY).thenApply(fights -> {
-            JsonObject dossier = DossierBuilder.build(copy, fights, days, now, review);
-            Path file = storage.dossierFile(copy.uuid, days);
+            JsonObject dossier = DossierBuilder.build(copy, fights, days, now, review, kits);
+            Path file = storage.dossierFile(copy.uuid, days, kit);
             storage.saveDossier(file, dossier);
             webhook.sendDossier(dossier);
             return file;
