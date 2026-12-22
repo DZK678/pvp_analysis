@@ -308,6 +308,7 @@ public final class FightProcessor {
         s.defense = round3(SkillCalculator.defense(p));
         s.healEfficiency = r.healEfficiency;
         s.style = r.fightStyle;
+        KitClassifier.describe(s, r);
         return s;
     }
 
