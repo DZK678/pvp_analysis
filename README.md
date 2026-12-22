@@ -7,7 +7,7 @@
 ## Features
 
 - **Skill Score (0–1000):** based on a player's last 25 fights: damage ratio, mechanics, resource efficiency and consistency.
-- **Tiers and review:** 12 tiers from `LT6` to `HT1`, and `/pvp review` with strengths, weaknesses against the next tier, and tips. See [Tiers and review](#tiers-and-review).
+- **Tiers and review:** 18 tiers from `LT6` to `HT1`, and `/pvp review` with strengths, weaknesses against the next tier, and tips. See [Tiers and review](#tiers-and-review).
 - **Soft Elo:** shows current form. Wins give more than losses take, and the loss per fight is capped.
 - **Technique detection:** mace and elytra air play, spear jabs and charges, shield parries, jump-resets, cobweb traps, crystal, anchor and TNT minecart bursts, and more. See [Techniques and metrics](#techniques-and-metrics).
 - **Mechanics metrics:** attack cooldown discipline, re-totem speed and heal efficiency, for each fight and averaged in the profile.
@@ -75,6 +75,11 @@ List values are written comma-separated; `[]` empties a list.
 
 When an update changes a default, the file is updated on the next start, but only where it still holds the old default. `configVersion` keeps track of that and is not a setting. Fights that are already rated keep their scores.
 
+**Upgrading from a 12-tier version.** The middle tiers (`MT6` … `MT1`) are added to the config file automatically. If `tierThresholds` still holds the old defaults, it is replaced by the new ones; if you changed any of them, all your values are kept and each `MT` is put halfway between its `LT` and `HT`. No other setting changes.
+
+- **Back up the config before upgrading** if you may go back: an older mod version rejects the 18-tier config, renames it to `*.broken` and starts with default settings, including the webhook and permission levels.
+- External bots that read the webhook or the data files must accept the new `MT` names.
+
 | Key | Default | Description |
 |---|---|---|
 | `silentTracking` | `true` | Send players no unprompted messages |
@@ -92,7 +97,7 @@ When an update changes a default, the file is updated on the next start, but onl
 | `sparInviteTimeoutSeconds` | `60` | How long a spar request stays open |
 | `skillWindow` / `minFightsForTop` | `25` / `5` | Fights used for Skill Score / needed for the leaderboard |
 | `minFightsForTier` | `5` | Valid fights needed for a tier; fewer means `UNRANKED` |
-| `tierThresholds.LT6` … `.HT1` | `0` … `950` | Lowest Skill Score of each tier. See [Tiers and review](#tiers-and-review) |
+| `tierThresholds.LT6` … `.HT1` | `0` … `950` | Lowest Skill Score of each of the 18 tiers (`LT`, `MT`, `HT` for every number). See [Tiers and review](#tiers-and-review) |
 | `eloKWin` / `eloKLoss` / `maxEloLoss` | `24` / `12` / `15` | Elo gain, loss and loss cap |
 | `gearPenaltyEnabled`, `eloDecayEnabled` | `false` | Optional gear adjustment and inactivity decay |
 | `spearItemPatterns` | `minecraft:*_spear`, `*:spear`, `*:*_spear` | Item ids treated as spears; `*` matches anything. See [Spears](#spears) |
@@ -174,13 +179,20 @@ A fight that is already decided is not cancelled: sending the loser to Spectator
 
 ## Tiers and review
 
-Skill Score maps to 12 tiers, lowest to highest: `LT6`, `HT6`, `LT5`, `HT5`, `LT4`, `HT4`, `LT3`, `HT3`, `LT2`, `HT2`, `LT1`, `HT1`. Players with fewer than `minFightsForTier` valid fights are `UNRANKED`. The default thresholds get closer together towards the top:
+Skill Score maps to 18 tiers, lowest to highest: `LT6`, `MT6`, `HT6`, `LT5`, `MT5`, `HT5`, `LT4`, `MT4`, `HT4`, `LT3`, `MT3`, `HT3`, `LT2`, `MT2`, `HT2`, `LT1`, `MT1`, `HT1`. Each number has a low (`LT`), middle (`MT`) and high (`HT`) tier. Players with fewer than `minFightsForTier` valid fights are `UNRANKED`. The default thresholds get closer together towards the top:
 
-| LT6 | HT6 | LT5 | HT5 | LT4 | HT4 | LT3 | HT3 | LT2 | HT2 | LT1 | HT1 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 0 | 150 | 250 | 350 | 450 | 540 | 630 | 710 | 785 | 850 | 905 | 950 |
+| Tier | LT | MT | HT | Colour |
+|---|---|---|---|---|
+| 6 | 0 | 90 | 175 | silver |
+| 5 | 250 | 320 | 385 | teal |
+| 4 | 450 | 510 | 570 | blue |
+| 3 | 630 | 685 | 735 | violet |
+| 2 | 785 | 830 | 870 | orange |
+| 1 | 905 | 930 | 950 | gold |
 
 Change them with `/pvp config tierThresholds.HT3 720`. They must increase from `LT6` to `HT1` and stay within 0–1000. Tiers aren't stored: they're worked out from the current Skill Score, so new thresholds apply at once.
+
+Every tier number has its own colour, brighter from `LT` to `HT`; `UNRANKED` is grey. The tier is shown in it by `/pvp stats`, `/pvp review` and `/pvp top`, and in the dossier menu.
 
 `/pvp review` compares the player with the benchmarks of their next tier, or of `HT1` for players already at the top. An `UNRANKED` player is compared with the tier above the one their Skill Score would give. A tier's benchmark is its threshold divided by 1000, on a 0–1 scale, for every metric: Skill Score is a weighted average of 0–1 parts, so a player whose parts all reach that score sits right at the threshold.
 
@@ -200,8 +212,8 @@ Metrics are averaged over the Skill Score window. A metric that no fight in the 
 
 `/pvp menu [player]` shows the same data as `/pvp stats` and `/pvp review` in one window. Players can also click **[Open menu]** under the output of those two commands. What opens depends on the client:
 
-- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the tier ladder `LT6 → … → HT1` with your tier highlighted and a bar showing progress to the next one. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. Crits and shield parries have no bar: they are informational parts of Mechanics, not review metrics. The right column has strengths, the three biggest weaknesses at most with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it.
-- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits, informational, never coloured), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (top weaknesses, up to three), book (tips). A green name means the metric is at the target tier, red means below, yellow means not scored, grey means no data. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
+- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the ladder of 18 tiers `LT6 → MT6 → HT6 → … → HT1` with your tier highlighted in its colour (muted while it is provisional) and a bar showing progress to the next one. In a narrow window (a GUI under about 426 pixels wide) only your tier, the `LT` tiers and `HT1` are labelled. The tier badge next to the name has the tier's colour too. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. Crits and shield parries have no bar: they are informational parts of Mechanics, not review metrics. The right column has strengths, the three biggest weaknesses at most with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it.
+- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier, its name in the tier's colour, and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits, informational, never coloured), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (top weaknesses, up to three), book (tips). A green name means the metric is at the target tier, red means below, yellow means not scored, grey means no data. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
 
 **Open PvP dossier** opens your own dossier with a key. It's unbound by default; set it in *Options → Controls → Key Binds → PvP Analysis*. It needs the same permission as `/pvp menu` and works once a second at most.
 
@@ -371,6 +383,8 @@ Each fight also carries raw diagnostics for calibration. They are in `fights_his
 | `glide_ticks`, `pearls_used`, `crystals_placed`, `anchors_charged` | Elytra flight, ender pearls thrown, crystals and anchor charges during the fight |
 
 A value that could not be measured is absent, not 0. A fight stays open until the combat tag runs out; health, gliding, environment damage and `avg_mspt` from after its last blow are left out. The export holds no names, UUIDs, coordinates, world names, tokens or custom item names.
+
+**Comparing tiers across versions:** `tier` in fights recorded before the middle tiers uses the 12-tier scale, and old lines are never rewritten. Recompute it from `skill_after` with one scale before comparing (`UNRANKED` stays as it is). `balance_config_hash` also changes with the thresholds, although the Skill Score and Elo formulas do not, so fights from both sides of the upgrade fall into different groups.
 
 **For analysis:** `style`, `skill_after` and `tier` are computed from the fight itself and the fights before it. Don't use them as features to predict a fight's outcome; that leaks the answer into the input.
 

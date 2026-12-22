@@ -1,5 +1,6 @@
 package dev.pvpanalysis.client;
 
+import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.review.DossierView;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.mc.Chat;
@@ -10,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -18,8 +20,7 @@ import java.util.Locale;
  * left and the review on the right. Sizes follow the GUI scale; both columns scroll when they do not fit.
  */
 public final class PvpDossierScreen extends Screen {
-    private static final String[] TIERS =
-            {"LT6", "HT6", "LT5", "HT5", "LT4", "HT4", "LT3", "HT3", "LT2", "HT2", "LT1", "HT1"};
+    private static final PvpTier[] LADDER = PvpTier.ranked();
     private static final int BG = 0xF0101016;
     private static final int HEADER_BG = 0xFF1A1B24;
     private static final int BORDER = 0xFF34364A;
@@ -160,38 +161,28 @@ public final class PvpDossierScreen extends Screen {
         int y = top + LADDER_TOP;
         int total = panelWidth - PAD * 2;
         int gap = 2;
-        String current = view.provisionalTier() != null ? view.provisionalTier() : view.tier();
-        int currentIndex = indexOf(current);
-        boolean allLabels = (total - gap * (TIERS.length - 1)) / TIERS.length >= font.width("HT6") + 2;
-        for (int i = 0; i < TIERS.length; i++) {
-            int from = x + DossierGeometry.segmentStart(i, TIERS.length, total, gap);
-            int to = x + DossierGeometry.segmentEnd(i, TIERS.length, total, gap);
+        PvpTier current = PvpTier.byName(view.provisionalTier() != null ? view.provisionalTier() : view.tier());
+        // -1, so nothing is highlighted, for UNRANKED and for a tier this version does not know
+        int currentIndex = current == null ? -1 : Arrays.asList(LADDER).indexOf(current);
+        int[] widths = Arrays.stream(LADDER).mapToInt(t -> font.width(t.name())).toArray();
+        boolean[] labelled = DossierGeometry.ladderLabels(LADDER, widths, currentIndex, total, gap);
+        for (int i = 0; i < LADDER.length; i++) {
+            int from = x + DossierGeometry.segmentStart(i, LADDER.length, total, gap);
+            int to = x + DossierGeometry.segmentEnd(i, LADDER.length, total, gap);
             int color = i < currentIndex ? 0xFF3A7D44 : i == currentIndex
-                    ? (view.provisionalTier() != null ? 0xFF8A8FB8 : GOLD) : TRACK;
+                    ? (view.provisionalTier() != null ? 0xFF8A8FB8 : tierColor(view.tier())) : TRACK;
             g.fill(from, y, to, y + 6, color);
             if (i == currentIndex) g.renderOutline(from - 1, y - 1, to - from + 2, 8, 0xFFFFFFFF);
-            if (allLabels || i == currentIndex || isFreeEdge(i, currentIndex, total, gap)) {
+            if (labelled[i]) {
                 int labelColor = i == currentIndex ? TEXT : MUTED;
-                g.drawString(font, TIERS[i], x + labelCenter(i, total, gap) - font.width(TIERS[i]) / 2, y + 9,
-                        labelColor, false);
+                int center = x + DossierGeometry.labelCenter(i, LADDER.length, total, gap);
+                g.drawString(font, LADDER[i].name(), center - widths[i] / 2, y + 9, labelColor, false);
             }
         }
         int barY = y + 21;
         g.fill(x, barY, x + total, barY + 3, TRACK);
-        g.fill(x, barY, x + DossierGeometry.progressWidth(currentIndex, view.tierProgress(), TIERS.length,
+        g.fill(x, barY, x + DossierGeometry.progressWidth(currentIndex, view.tierProgress(), LADDER.length,
                 total, gap), barY + 3, GREEN);
-    }
-
-    /** On a narrow ladder only LT6 and HT1 are labelled, unless the current tier's label would run into them. */
-    private boolean isFreeEdge(int i, int currentIndex, int total, int gap) {
-        if (i != 0 && i != TIERS.length - 1) return false;
-        return currentIndex < 0 || !DossierGeometry.labelsOverlap(labelCenter(i, total, gap), font.width(TIERS[i]),
-                labelCenter(currentIndex, total, gap), font.width(TIERS[currentIndex]));
-    }
-
-    private static int labelCenter(int i, int total, int gap) {
-        return (DossierGeometry.segmentStart(i, TIERS.length, total, gap)
-                + DossierGeometry.segmentEnd(i, TIERS.length, total, gap)) / 2;
     }
 
     private interface Content {
@@ -315,20 +306,10 @@ public final class PvpDossierScreen extends Screen {
         rightScroll = DossierGeometry.clampScroll(rightScroll, rightContent, visible);
     }
 
-    private static int indexOf(String tier) {
-        for (int i = 0; i < TIERS.length; i++) if (TIERS[i].equals(tier)) return i;
-        return -1;
-    }
-
-    /** Grey for UNRANKED, then from silver at LT6 to gold at HT1. */
+    /** The colour of the tier, opaque; the grey of UNRANKED for a tier this version does not know. */
     private static int tierColor(String tier) {
-        int i = indexOf(tier);
-        if (i < 0) return 0xFF77798A;
-        float t = i / (float) (TIERS.length - 1);
-        int r = (int) (0xB0 + (0xFF - 0xB0) * t);
-        int gr = (int) (0xB4 + (0xC9 - 0xB4) * t);
-        int b = (int) (0xC0 + (0x4A - 0xC0) * t);
-        return 0xFF000000 | r << 16 | gr << 8 | b;
+        PvpTier known = PvpTier.byName(tier);
+        return 0xFF000000 | (known == null ? PvpTier.UNRANKED : known).color();
     }
 
     private static String num(Double v) {

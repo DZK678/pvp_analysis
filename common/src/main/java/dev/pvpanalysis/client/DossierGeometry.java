@@ -1,5 +1,9 @@
 package dev.pvpanalysis.client;
 
+import dev.pvpanalysis.core.rating.PvpTier;
+
+import java.util.Arrays;
+
 /** The arithmetic of {@link PvpDossierScreen}, without any client state. */
 final class DossierGeometry {
     private DossierGeometry() {
@@ -24,6 +28,29 @@ final class DossierGeometry {
         int from = segmentStart(current, count, total, gap);
         int to = segmentEnd(current, count, total, gap);
         return from + (int) ((to - from) * Math.clamp(tierProgress, 0.0, 1.0));
+    }
+
+    static int labelCenter(int i, int count, int total, int gap) {
+        return (segmentStart(i, count, total, gap) + segmentEnd(i, count, total, gap)) / 2;
+    }
+
+    /**
+     * Which tier names are written under the ladder. All of them when every segment has room for the widest one; on a
+     * narrower ladder the current tier, every LT tier and HT1, except those that would run into the current one.
+     *
+     * @param current index of the highlighted segment, or -1
+     */
+    static boolean[] ladderLabels(PvpTier[] ladder, int[] labelWidths, int current, int total, int gap) {
+        int count = ladder.length;
+        boolean all = (total - gap * (count - 1)) / count >= Arrays.stream(labelWidths).max().orElse(0) + 2;
+        boolean[] shown = new boolean[count];
+        for (int i = 0; i < count; i++) {
+            boolean anchor = ladder[i].name().startsWith("LT") || ladder[i] == PvpTier.HT1;
+            shown[i] = all || i == current || anchor && (current < 0 || !labelsOverlap(
+                    labelCenter(i, count, total, gap), labelWidths[i],
+                    labelCenter(current, count, total, gap), labelWidths[current]));
+        }
+        return shown;
     }
 
     /** True when two centered labels would touch or leave less than 2 pixels between them. */

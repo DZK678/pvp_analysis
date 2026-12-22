@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import dev.pvpanalysis.Constants;
+import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.storage.FileUtil;
 
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -28,7 +30,7 @@ public final class ConfigManager {
      * only reaches existing servers through {@link #migrate}.
      */
     private static final String VERSION_KEY = "configVersion";
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     private final Path file;
     private volatile PvpConfig config = new PvpConfig();
@@ -77,6 +79,9 @@ public final class ConfigManager {
         FileUtil.writeAtomically(file, GSON.toJson(json));
     }
 
+    /** The 12-tier scale of versions below 2, LT6 to HT1: LT and HT of every number. */
+    private static final Map<String, Double> OLD_TIER_THRESHOLDS = oldTierThresholds();
+
     /** Moves values that still equal an old default to the new one; anything an admin chose stays. */
     private static void migrate(JsonObject json) {
         int version = json.has(VERSION_KEY) ? json.get(VERSION_KEY).getAsInt() : 0;
@@ -88,6 +93,48 @@ public final class ConfigManager {
                 replaceDefault(techniques, "shieldParryMaxTicks", 8, defaults.techniques.shieldParryMaxTicks);
             }
         }
+        if (version < 2) addMiddleTiers(json);
+    }
+
+    /**
+     * Turns a 12-tier scale into the 18-tier one. An untouched scale becomes the new default. A custom one keeps all
+     * its values, and every MT goes halfway between its LT and HT: replacing values one by one would mix two scales,
+     * which need not increase. Anything else is left for {@link PvpConfig#validate}.
+     */
+    private static void addMiddleTiers(JsonObject json) {
+        if (!(json.get("tierThresholds") instanceof JsonObject old)
+                || !old.keySet().equals(OLD_TIER_THRESHOLDS.keySet())
+                || !old.asMap().values().stream()
+                .allMatch(v -> v instanceof JsonPrimitive p && p.isNumber())) {
+            return;
+        }
+        boolean untouched = OLD_TIER_THRESHOLDS.entrySet().stream()
+                .allMatch(e -> old.get(e.getKey()).getAsDouble() == e.getValue());
+        if (untouched) {
+            json.add("tierThresholds", GSON.toJsonTree(new PvpConfig().tierThresholds));
+            return;
+        }
+        // Built in ladder order, which is the order the file and /pvp config list them in
+        JsonObject updated = new JsonObject();
+        for (PvpTier tier : PvpTier.ranked()) {
+            String name = tier.name();
+            if (name.startsWith("MT")) {
+                String number = name.substring(2);
+                double middle = (old.get("LT" + number).getAsDouble() + old.get("HT" + number).getAsDouble()) / 2;
+                updated.addProperty(name, middle);
+            } else {
+                updated.add(name, old.get(name));
+            }
+        }
+        json.add("tierThresholds", updated);
+    }
+
+    private static Map<String, Double> oldTierThresholds() {
+        String[] names = {"LT6", "HT6", "LT5", "HT5", "LT4", "HT4", "LT3", "HT3", "LT2", "HT2", "LT1", "HT1"};
+        double[] values = {0, 150, 250, 350, 450, 540, 630, 710, 785, 850, 905, 950};
+        Map<String, Double> t = new LinkedHashMap<>();
+        for (int i = 0; i < names.length; i++) t.put(names[i], values[i]);
+        return t;
     }
 
     private static void replaceDefault(JsonObject parent, String key, double old, Number updated) {

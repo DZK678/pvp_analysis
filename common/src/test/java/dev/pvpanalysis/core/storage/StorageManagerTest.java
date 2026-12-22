@@ -65,6 +65,22 @@ class StorageManagerTest {
         }
     }
 
+    @Test
+    void tierOfAnOldFightStaysAsWritten() throws Exception {
+        // Recorded on the 12-tier scale: skill_after 600 is HT4 there, and the line is never rewritten
+        String old = "{\"fight_id\":\"00000000-0000-0001-0000-000000000001\",\"timestamp\":100,\"participants\":"
+                + "[{\"uuid\":\"" + A + "\",\"name\":\"x\",\"skill_after\":600.0,\"tier\":\"HT4\"}]}\n";
+        Path history = dir.resolve("fights_history.jsonl");
+        Files.writeString(history, old);
+        StorageManager storage = new StorageManager(dir);
+        try {
+            assertEquals("HT4", storage.lastFight(A).get().participant(A).tier);
+        } finally {
+            storage.close();
+        }
+        assertEquals(old, Files.readString(history));
+    }
+
     private static List<Long> timestamps(StorageManager storage, long since) throws Exception {
         return storage.fightsSince(A, since).get().stream().map(r -> r.timestamp).toList();
     }

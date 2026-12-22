@@ -161,7 +161,8 @@ public final class PvpConfig {
 
     private static Map<String, Double> defaultTierThresholds() {
         Map<String, Double> t = new LinkedHashMap<>();
-        double[] values = {0, 150, 250, 350, 450, 540, 630, 710, 785, 850, 905, 950};
+        // LT, MT, HT for 6 down to 1; the steps never grow towards the top
+        double[] values = {0, 90, 175, 250, 320, 385, 450, 510, 570, 630, 685, 735, 785, 830, 870, 905, 930, 950};
         PvpTier[] tiers = PvpTier.ranked();
         for (int i = 0; i < tiers.length; i++) t.put(tiers[i].name(), values[i]);
         return t;
