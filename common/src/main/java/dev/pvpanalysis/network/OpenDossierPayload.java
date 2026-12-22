@@ -2,6 +2,7 @@ package dev.pvpanalysis.network;
 
 import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.review.KitDossiers;
 import dev.pvpanalysis.core.text.Msg;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
@@ -16,14 +17,14 @@ import java.util.function.Function;
 
 /**
  * Server to client: open the dossier screen. Registered as optional on both loaders and only sent to clients that
- * announced the channel, so vanilla clients never see it.
+ * announced the channel, so vanilla clients never see it. All tabs travel at once: switching needs no server.
  */
-public record OpenDossierPayload(DossierView view) implements CustomPacketPayload {
+public record OpenDossierPayload(KitDossiers dossiers) implements CustomPacketPayload {
     /** A change of the format needs a new id: clients with another version then get the chest menu, not a kick. */
     public static final Type<OpenDossierPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "open_dossier_v2"));
+            new Type<>(ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "open_dossier_v3"));
     public static final StreamCodec<FriendlyByteBuf, OpenDossierPayload> CODEC =
-            StreamCodec.of((buf, payload) -> write(buf, payload.view), buf -> new OpenDossierPayload(read(buf)));
+            StreamCodec.of((buf, payload) -> write(buf, payload.dossiers), buf -> new OpenDossierPayload(dossiers(buf)));
 
     /** Limits for one string and one list; longer data is cut when written and refused when read. */
     static final int MAX_TEXT = 512;
@@ -36,7 +37,26 @@ public record OpenDossierPayload(DossierView view) implements CustomPacketPayloa
         return TYPE;
     }
 
-    static void write(FriendlyByteBuf buf, DossierView v) {
+    private static void write(FriendlyByteBuf buf, KitDossiers d) {
+        text(buf, d.selected());
+        write(buf, d.overall());
+        list(buf, d.kits(), (b, tab) -> {
+            text(b, tab.key());
+            msg(b, tab.label());
+            text(b, tab.confidence());
+            write(b, tab.view());
+        });
+    }
+
+    /** A selected key without a tab becomes the overall one in {@link KitDossiers}. */
+    private static KitDossiers dossiers(FriendlyByteBuf buf) {
+        String selected = text(buf);
+        DossierView overall = read(buf);
+        return new KitDossiers(overall,
+                list(buf, b -> new KitDossiers.KitTab(text(b), msg(b), text(b), read(b))), selected);
+    }
+
+    private static void write(FriendlyByteBuf buf, DossierView v) {
         buf.writeUUID(v.uuid());
         text(buf, v.name());
         text(buf, v.tier());
@@ -69,7 +89,7 @@ public record OpenDossierPayload(DossierView view) implements CustomPacketPayloa
         list(buf, v.recommendations(), OpenDossierPayload::msg);
     }
 
-    static DossierView read(FriendlyByteBuf buf) {
+    private static DossierView read(FriendlyByteBuf buf) {
         return new DossierView(buf.readUUID(), text(buf), text(buf), nullableText(buf),
                 buf.readBoolean() ? buf.readVarInt() : null, nullableText(buf), text(buf), buf.readDouble(),
                 nullableDouble(buf), buf.readDouble(), buf.readDouble(), buf.readDouble(),

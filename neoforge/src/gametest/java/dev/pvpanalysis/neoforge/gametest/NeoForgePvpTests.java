@@ -61,6 +61,16 @@ public final class NeoForgePvpTests {
     }
 
     @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void kitOfAFight(GameTestHelper h) {
+        PvpScenarios.kitOfAFight(h);
+    }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void kitMenu(GameTestHelper h) {
+        PvpScenarios.kitMenu(h);
+    }
+
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
     public static void interruptedActions(GameTestHelper h) {
         PvpScenarios.interruptedActions(h);
     }

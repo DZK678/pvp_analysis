@@ -5,19 +5,24 @@ import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.CombatSessionManager;
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.DamageBucket;
 import dev.pvpanalysis.core.model.DeathCause;
 import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.DisconnectStatus;
 import dev.pvpanalysis.core.model.EndReason;
 import dev.pvpanalysis.core.model.FightRecord;
+import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.Outcome;
+import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.mc.CombatHooks;
 import dev.pvpanalysis.mc.menu.DossierChestLayout;
 import dev.pvpanalysis.mc.menu.PvpChestMenu;
 import dev.pvpanalysis.network.DossierNetwork;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.timeout.ReadTimeoutException;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
@@ -30,10 +35,12 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.resources.ResourceLocation;
@@ -42,6 +49,7 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -882,6 +890,107 @@ public final class PvpScenarios {
         });
     }
 
+    /** A real sword fight is stored as one, for both players, and shows up in the menu and the dossier commands. */
+    public static void kitOfAFight(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        for (ServerPlayer p : List.of(a, b)) p.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+        List<String> saved = new ArrayList<>();
+
+        h.runAtTickTime(READY, () -> {
+            select(b, 3); // not AFK
+            exchange(a, b);
+        });
+        h.runAtTickTime(READY + 70, () -> finish(a, b));
+        h.runAtTickTime(READY + 73, () -> {
+            for (ServerPlayer p : List.of(a, b)) {
+                List<FightSample> samples = CombatHooks.core().storage.profile(p.getUUID()).samples;
+                equal(h, "samples", 1, samples.size());
+                equal(h, "kit", CombatKit.SWORD, samples.get(0).kit);
+                equal(h, "outcome", p == a ? Outcome.WIN : Outcome.LOSS, samples.get(0).outcome);
+            }
+            runAs(h, a, "pvp menu " + a.getScoreboardName() + " sword", 0);
+            PvpChestMenu menu = (PvpChestMenu) a.containerMenu;
+            h.assertTrue(menu.getSlot(52).getItem().hasFoil(), "the sword tab is selected");
+
+            String dossier = "pvp dossier " + a.getScoreboardName() + " 7d";
+            equal(h, "no such kit", List.of("Unknown kit: axe"), run(h, dossier + " axe", 4));
+            equal(h, "kit without fights", List.of("No Mace fights recorded for " + a.getScoreboardName()),
+                    run(h, dossier + " mace", 4));
+            run(h, dossier + " sword", 4, saved);
+        });
+        h.runAtTickTime(READY + 90, () -> {
+            h.assertTrue(saved.size() == 1 && saved.get(0).endsWith(a.getUUID() + "_7d_sword.json"), saved.toString());
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    /** A vanilla client switches the kits of the chest menu with real click packets. */
+    public static void kitMenu(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        h.runAtTickTime(5, () -> {
+            for (ServerPlayer p : List.of(a, b)) {
+                PlayerProfile profile = CombatHooks.core().storage.getOrCreate(p.getUUID(), p.getScoreboardName(), 1000);
+                FightSample mace = new FightSample();
+                mace.kit = CombatKit.MACE;
+                mace.outcome = Outcome.WIN;
+                profile.samples.add(mace);
+            }
+            String own = "pvp menu " + a.getScoreboardName();
+            equal(h, "others need permission", List.of("You can't view other players' data"),
+                    runAs(h, a, "pvp menu " + b.getScoreboardName() + " mace", 0));
+            equal(h, "no such kit", List.of("Unknown kit: axe"), runAs(h, a, own + " axe", 0));
+            equal(h, "kit without fights", List.of("No Crystal fights recorded for " + a.getScoreboardName()),
+                    runAs(h, a, own + " crystal", 0));
+            h.assertTrue(a.containerMenu == a.inventoryMenu, "an error opens no menu");
+            equal(h, "own kit", List.of(), runAs(h, a, own + " mace", 0));
+            h.assertTrue(((PvpChestMenu) a.containerMenu).getSlot(47).getItem().hasFoil(), "mace tab first");
+            equal(h, "overall", List.of(), runAs(h, a, own + " overall", 0));
+
+            PvpChestMenu menu = (PvpChestMenu) a.containerMenu;
+            Container display = menu.display();
+            h.assertTrue(menu.getSlot(45).getItem().hasFoil(), "overall tab first");
+            menu.broadcastFullState();
+            click(a, 47, ClickType.PICKUP);
+            h.assertTrue(a.containerMenu == menu && menu.display() == display, "the menu stays open");
+            h.assertTrue(menu.getSlot(47).getItem().hasFoil(), "mace is selected");
+            h.assertFalse(menu.getSlot(45).getItem().hasFoil(), "overall no longer is");
+            // The client believed it had picked the button up: it is told what is really there
+            ItemStack resent = null;
+            for (ClientboundContainerSetSlotPacket p : sent(a, ClientboundContainerSetSlotPacket.class)) {
+                if (p.getContainerId() == menu.containerId && p.getSlot() == 47) resent = p.getItem();
+            }
+            h.assertTrue(resent != null && ItemStack.matches(resent, menu.getSlot(47).getItem()), "slot is sent again");
+            for (ClickType type : List.of(ClickType.QUICK_MOVE, ClickType.THROW, ClickType.SWAP)) click(a, 45, type);
+            h.assertTrue(menu.getSlot(47).getItem().hasFoil(), "only a plain click switches");
+            click(a, 46, ClickType.PICKUP);
+            h.assertTrue(menu.getSlot(47).getItem().hasFoil(), "a kit without fights does nothing");
+            click(a, 45, ClickType.PICKUP);
+            h.assertTrue(menu.getSlot(45).getItem().hasFoil(), "back to overall");
+
+            h.assertTrue(menu.getCarried().isEmpty() && a.getInventory().isEmpty(), "nothing was taken");
+            h.assertTrue(h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(a.blockPosition()).inflate(5))
+                    .isEmpty(), "nothing was dropped");
+            click(a, DossierChestLayout.CLOSE, ClickType.PICKUP);
+        });
+        h.runAtTickTime(12, () -> {
+            h.assertTrue(a.containerMenu == a.inventoryMenu, "close button closes the menu");
+            h.succeed();
+        });
+    }
+
+    /** A left click as a vanilla client sends it: with a plain click it expects the item on the cursor. */
+    private static void click(ServerPlayer p, int slot, ClickType type) {
+        ItemStack item = p.containerMenu.getSlot(slot).getItem().copy();
+        Int2ObjectMap<ItemStack> changed = new Int2ObjectOpenHashMap<>();
+        changed.put(slot, ItemStack.EMPTY);
+        p.connection.handleContainerClick(new ServerboundContainerClickPacket(p.containerMenu.containerId,
+                p.containerMenu.getStateId(), slot, 0, type, type == ClickType.PICKUP ? item : ItemStack.EMPTY, changed));
+    }
+
     /** Knockback lifts the victim off the ground just like a jump does, but it is not a jump-reset. */
     public static void knockbackIsNotAJump(GameTestHelper h) {
         ServerPlayer a = join(h, 3.5, 4.5);
@@ -1603,11 +1712,14 @@ public final class PvpScenarios {
 
     /** The last packet of this type sent to a fake client. */
     private static <T> T lastSent(ServerPlayer p, Class<T> type) {
+        List<T> sent = sent(p, type);
+        if (sent.isEmpty()) throw new IllegalStateException("no " + type.getSimpleName() + " was sent");
+        return sent.get(sent.size() - 1);
+    }
+
+    private static <T> List<T> sent(ServerPlayer p, Class<T> type) {
         LINKS.get(p).channel.flushOutbound(); // the server only flushes at the end of a tick
-        T last = null;
-        for (Object packet : LINKS.get(p).channel.outboundMessages()) if (type.isInstance(packet)) last = type.cast(packet);
-        if (last == null) throw new IllegalStateException("no " + type.getSimpleName() + " was sent");
-        return last;
+        return LINKS.get(p).channel.outboundMessages().stream().filter(type::isInstance).map(type::cast).toList();
     }
 
     private static ServerPlayer join(GameTestHelper h, double x, double z) {

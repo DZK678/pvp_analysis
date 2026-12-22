@@ -8,6 +8,7 @@ import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.cost.LossReport;
 import dev.pvpanalysis.core.export.Environment;
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.FightRecord;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
@@ -15,6 +16,7 @@ import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
 import dev.pvpanalysis.core.reset.StatsReset;
 import dev.pvpanalysis.core.review.FightBreakdown;
+import dev.pvpanalysis.core.review.KitDossiers;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import dev.pvpanalysis.core.spar.SparManager;
@@ -59,6 +61,8 @@ public final class PvpCommands {
     static final List<String> LOSS_PERIODS = List.of("24h", "7d", "30d");
     /** Whole days only. */
     static final List<String> DOSSIER_PERIODS = List.of("7d", "30d");
+    /** Values of the kit argument; overall means the same as leaving it out. */
+    static final List<String> KITS = List.copyOf(Texts.KIT_NAMES.keySet());
     private static final Cooldown<ServerPlayer> HISTORY_QUERIES = new Cooldown<>(HISTORY_COOLDOWN_MILLIS);
 
     private record Period(String label, long millis) {
@@ -81,8 +85,13 @@ public final class PvpCommands {
                         .executes(c -> withPlayer(c, null, PvpCommands::review))
                         .then(playerArg().executes(c -> withPlayer(c, word(c, "player"), PvpCommands::review))))
                 .then(literal("menu")
-                        .executes(c -> withPlayer(c, null, PvpCommands::menu))
-                        .then(playerArg().executes(c -> withPlayer(c, word(c, "player"), PvpCommands::menu))))
+                        .executes(c -> withPlayer(c, null, (s, p) -> menu(s, p, KitDossiers.OVERALL)))
+                        // The kit only comes after a name: "mace" and "crystal" are valid player names
+                        .then(playerArg()
+                                .executes(c -> withPlayer(c, word(c, "player"),
+                                        (s, p) -> menu(s, p, KitDossiers.OVERALL)))
+                                .then(kitArg().executes(c -> withPlayer(c, word(c, "player"),
+                                        (s, p) -> menu(s, p, word(c, "kit")))))))
                 .then(literal("top")
                         .executes(c -> top(c, false))
                         .then(literal("skill").executes(c -> top(c, false)))
@@ -113,8 +122,11 @@ public final class PvpCommands {
                                 .executes(c -> spar(c, p -> sparRequest(p, word(c, "player"))))))
                 .then(literal("dossier").requires(s -> s.hasPermission(OP_LEVEL))
                         .then(playerArg()
-                                .executes(c -> dossier(c, "30d"))
-                                .then(periodArg(DOSSIER_PERIODS).executes(c -> dossier(c, word(c, "period"))))))
+                                .executes(c -> dossier(c, "30d", KitDossiers.OVERALL))
+                                .then(periodArg(DOSSIER_PERIODS)
+                                        .executes(c -> dossier(c, word(c, "period"), KitDossiers.OVERALL))
+                                        .then(kitArg().executes(c ->
+                                                dossier(c, word(c, "period"), word(c, "kit")))))))
                 .then(literal("export-dataset").requires(s -> s.hasPermission(OP_LEVEL))
                         .executes(c -> exportDataset(c.getSource(), environment)))
                 .then(literal("config").requires(s -> s.hasPermission(OP_LEVEL))
@@ -149,8 +161,27 @@ public final class PvpCommands {
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> playerArg() {
         return argument("player", StringArgumentType.word()).suggests((c, b) ->
-                SharedSuggestionProvider.suggest(core() != null && mayViewOthers(c.getSource())
-                        ? core().storage.profiles().stream().map(p -> p.name).toList() : List.of(), b));
+                SharedSuggestionProvider.suggest(knownNames(c.getSource()), b));
+    }
+
+    /** Names the source may look up: everyone's, or only its own. */
+    private static List<String> knownNames(CommandSourceStack s) {
+        if (core() == null) return List.of();
+        if (mayViewOthers(s)) return core().storage.profiles().stream().map(p -> p.name).toList();
+        return s.getPlayer() == null ? List.of() : List.of(s.getPlayer().getScoreboardName());
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> kitArg() {
+        return argument("kit", StringArgumentType.word())
+                .suggests((c, b) -> SharedSuggestionProvider.suggest(KITS, b));
+    }
+
+    /** Why this player has nothing to show for a kit argument; null when there is something. */
+    static Msg kitError(PlayerProfile p, String key) {
+        if (key.equals(KitDossiers.OVERALL)) return null;
+        CombatKit kit = CombatKit.byKey(key);
+        if (kit == null) return Texts.KIT_UNKNOWN.of(key);
+        return p.samples.stream().anyMatch(s -> s.kit == kit) ? null : Texts.KIT_NO_FIGHTS.of(Texts.kit(key), p.name);
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> periodArg(List<String> suggestions) {
@@ -214,10 +245,13 @@ public final class PvpCommands {
         return 1;
     }
 
-    private static int menu(CommandSourceStack s, PlayerProfile p) {
+    /** @param kit the tab shown first */
+    private static int menu(CommandSourceStack s, PlayerProfile p, String kit) {
         ServerPlayer viewer = s.getPlayer();
         if (viewer == null) return fail(s, Texts.PLAYERS_ONLY.of());
-        DossierMenus.open(viewer, p);
+        Msg error = kitError(p, kit);
+        if (error != null) return fail(s, error);
+        DossierMenus.open(viewer, p, kit);
         return 1;
     }
 
@@ -369,12 +403,16 @@ public final class PvpCommands {
         });
     }
 
-    private static int dossier(CommandContext<CommandSourceStack> c, String periodText) {
+    private static int dossier(CommandContext<CommandSourceStack> c, String periodText, String kit) {
         // A dossier covers whole days (dossiers/<uuid>_<N>d.json), so hours are refused rather than rounded up
         Period period = periodText.endsWith("d") ? parsePeriod(periodText) : null;
         if (period == null) return fail(c.getSource(), Texts.PERIOD.of(String.join(", ", DOSSIER_PERIODS)));
-        return withPlayer(c, word(c, "player"), (s, profile) -> history(s,
-                () -> core().exportDossier(profile, period.days()), file -> line(s, Texts.DOSSIER.of(), lit(file.toString()))));
+        return withPlayer(c, word(c, "player"), (s, profile) -> {
+            Msg error = kitError(profile, kit);
+            if (error != null) return fail(s, error);
+            return history(s, () -> core().exportDossier(profile, period.days(), CombatKit.byKey(kit)),
+                    file -> line(s, Texts.DOSSIER.of(), lit(file.toString())));
+        });
     }
 
     private static int exportDataset(CommandSourceStack s, Environment environment) {

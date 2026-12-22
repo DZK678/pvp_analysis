@@ -2,7 +2,9 @@ package dev.pvpanalysis.client;
 
 import dev.pvpanalysis.core.rating.PvpTier;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /** The arithmetic of {@link PvpDossierScreen}, without any client state. */
 final class DossierGeometry {
@@ -56,6 +58,64 @@ final class DossierGeometry {
     /** True when two centered labels would touch or leave less than 2 pixels between them. */
     static boolean labelsOverlap(int centerA, int widthA, int centerB, int widthB) {
         return Math.abs(centerA - centerB) < (widthA + widthB) / 2 + 2;
+    }
+
+    /** Height of the kit tabs above the header. */
+    static final int STRIP_HEIGHT = 16;
+    private static final int TAB_PADDING = 4;
+    private static final int TAB_GAP = 2;
+    private static final int ARROW_WIDTH = 16;
+    private static final int MAX_PANEL_HEIGHT = 300;
+
+    /** Horizontal place of a widget, measured from the left end of the tab strip. */
+    record Span(int x, int width) {
+        /** Exclusive. */
+        int end() {
+            return x + width;
+        }
+    }
+
+    /** The narrow tab strip: an arrow, the shown tab, an arrow. */
+    record Pager(Span previous, Span label, Span next) {
+    }
+
+    /** By how much the tab strip moves the rest of the panel down; without kits there is no strip. */
+    static int stripHeight(boolean hasKits) {
+        return hasKits ? STRIP_HEIGHT : 0;
+    }
+
+    static int panelHeight(int windowHeight, boolean hasKits) {
+        return Math.min(windowHeight - 16, MAX_PANEL_HEIGHT + stripHeight(hasKits));
+    }
+
+    /** One tab per label, side by side; empty when they do not fit, and the {@link #pager} is shown instead. */
+    static List<Span> tabs(int[] labelWidths, int total) {
+        List<Span> tabs = new ArrayList<>();
+        int x = 0;
+        for (int width : labelWidths) {
+            Span tab = new Span(x, width + TAB_PADDING * 2);
+            if (tab.end() > total) return List.of();
+            tabs.add(tab);
+            x = tab.end() + TAB_GAP;
+        }
+        return tabs;
+    }
+
+    /**
+     * Centred, with room for the widest label, so the arrows stay under the cursor while paging. A label that is
+     * wider than the strip has to be cut.
+     */
+    static Pager pager(int[] labelWidths, int total) {
+        int arrows = 2 * (ARROW_WIDTH + TAB_GAP);
+        int label = Math.min(Arrays.stream(labelWidths).max().orElse(0) + TAB_PADDING * 2, total - arrows);
+        Span previous = new Span((total - arrows - label) / 2, ARROW_WIDTH);
+        Span middle = new Span(previous.end() + TAB_GAP, label);
+        return new Pager(previous, middle, new Span(middle.end() + TAB_GAP, ARROW_WIDTH));
+    }
+
+    /** The index after stepping past either end of the tabs. */
+    static int wrap(int index, int count) {
+        return Math.floorMod(index, count);
     }
 
     /** Free space between the text of a column and its bottom border. */

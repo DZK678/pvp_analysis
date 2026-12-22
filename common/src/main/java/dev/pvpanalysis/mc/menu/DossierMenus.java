@@ -4,6 +4,7 @@ import com.mojang.authlib.properties.PropertyMap;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.review.KitDossiers;
 import dev.pvpanalysis.core.text.Texts;
 import dev.pvpanalysis.mc.Chat;
 import dev.pvpanalysis.mc.CombatHooks;
@@ -13,7 +14,6 @@ import dev.pvpanalysis.network.OpenDossierPayload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Container;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.item.component.ResolvableProfile;
 
@@ -29,17 +29,22 @@ public final class DossierMenus {
     private DossierMenus() {
     }
 
-    /** Shows the target's dossier to the viewer. Server thread only; permissions are checked by the caller. */
-    public static Shown open(ServerPlayer viewer, PlayerProfile target) {
-        PvpAnalysis core = CombatHooks.core();
-        DossierView view = DossierView.of(target, core.review(target), core.config.get());
+    /**
+     * Shows the target's dossier to the viewer. Server thread only; permissions are checked by the caller. All tabs
+     * are built here, once: switching them later needs neither.
+     *
+     * @param tab key of the tab shown first; one that does not exist means overall
+     */
+    public static Shown open(ServerPlayer viewer, PlayerProfile target, String tab) {
+        KitDossiers dossiers = KitDossiers.of(target, CombatHooks.core().config.get(), tab);
         if (DossierNetwork.canSend(viewer)) {
-            DossierNetwork.send(viewer, new OpenDossierPayload(view));
+            DossierNetwork.send(viewer, new OpenDossierPayload(dossiers));
             return Shown.SCREEN;
         }
-        Container display = DossierChestLayout.fill(view, head(viewer, view));
-        viewer.openMenu(new SimpleMenuProvider((id, inventory, player) -> new PvpChestMenu(id, inventory, display),
-                Component.literal("PvP dossier: " + view.name())));
+        ResolvableProfile head = head(viewer, dossiers.overall());
+        viewer.openMenu(new SimpleMenuProvider(
+                (id, inventory, player) -> new PvpChestMenu(id, inventory, dossiers, head),
+                Component.literal("PvP dossier: " + dossiers.overall().name())));
         return Shown.CHEST;
     }
 
@@ -53,7 +58,7 @@ public final class DossierMenus {
             player.sendSystemMessage(Chat.of(Texts.NO_DATA.of()).withStyle(ChatFormatting.RED));
             return;
         }
-        open(player, profile);
+        open(player, profile, KitDossiers.OVERALL);
     }
 
     /** The skin of an online target; for an offline one the client looks it up by name. */

@@ -1,8 +1,11 @@
 package dev.pvpanalysis.mc.menu;
 
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.review.DossierView;
+import dev.pvpanalysis.core.review.KitDossiers;
 import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Texts;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -27,7 +30,7 @@ import java.util.Map;
  * translations, so its text is plain English.
  *
  * <p>Rows: 0 tier, head and style; 1 progress to the next tier; 2-4 metrics
- * on the left and the review on the right; 5 the close button. Everything else is decorative glass.
+ * on the left and the review on the right; 5 the kits and the close button. Everything else is decorative glass.
  */
 public final class DossierChestLayout {
     public static final int TIER = 1;
@@ -51,27 +54,61 @@ public final class DossierChestLayout {
             "retotem", Items.TOTEM_OF_UNDYING, "heal_efficiency", Items.GOLDEN_APPLE,
             "mace_techniques", Items.MACE, "spear_techniques", Items.TRIDENT,
             "mechanics", Items.BLAZE_POWDER, "consistency", Items.CLOCK);
+    /** The button of a tab: its key and item. */
+    private record KitButton(String key, Item item) {
+    }
+
+    private static final Map<Integer, KitButton> KIT_BUTTONS = Map.of(
+            45, new KitButton(KitDossiers.OVERALL, Items.COMPASS),
+            46, new KitButton(CombatKit.CRYSTAL.key, Items.END_CRYSTAL),
+            47, new KitButton(CombatKit.MACE.key, Items.MACE),
+            48, new KitButton(CombatKit.SPEAR.key, Items.TRIDENT),
+            50, new KitButton(CombatKit.SMP.key, Items.TOTEM_OF_UNDYING),
+            51, new KitButton(CombatKit.AXE_SHIELD.key, Items.IRON_AXE),
+            52, new KitButton(CombatKit.SWORD.key, Items.DIAMOND_SWORD));
+    private static final String APPROXIMATELY = "≈";
     private static final int LORE_WIDTH = 40;
 
     private DossierChestLayout() {
     }
 
-    public static Container fill(DossierView v, ResolvableProfile head) {
+    /** The key of the tab this slot switches to, or null: another slot, or a kit without fights. */
+    static String tabAt(int slot, KitDossiers dossiers) {
+        KitButton button = KIT_BUTTONS.get(slot);
+        if (button == null) return null;
+        return button.key.equals(KitDossiers.OVERALL) || dossiers.tab(button.key) != null ? button.key : null;
+    }
+
+    /** A new container with the tab that is selected first. */
+    public static Container fill(KitDossiers dossiers, ResolvableProfile head) {
         SimpleContainer c = new SimpleContainer(PvpChestMenu.SIZE);
+        draw(c, dossiers, dossiers.selected(), head);
+        return c;
+    }
+
+    /** Replaces all 54 slots with this tab. */
+    static void draw(Container c, KitDossiers dossiers, String tab, ResolvableProfile head) {
+        KitDossiers.KitTab kit = dossiers.tab(tab);
+        DossierView v = dossiers.view(tab);
         for (int i = 0; i < PvpChestMenu.SIZE; i++) {
             int row = i / 9;
             c.setItem(i, pane(row == 0 || row == 5 || i % 9 == 0 || i % 9 == 8
                     ? Items.BLACK_STAINED_GLASS_PANE : Items.GRAY_STAINED_GLASS_PANE));
         }
-        c.setItem(TIER, tier(v));
+        c.setItem(TIER, tier(v, kit));
         ItemStack skull = new ItemStack(Items.PLAYER_HEAD);
         skull.set(DataComponents.PROFILE, head);
-        c.setItem(HEAD, named(skull, text(v.name(), ChatFormatting.GOLD), List.of(
-                line("Tier: ", tierText(v)),
-                line("Skill Score: ", num(v.skill()) + " / 1000"),
-                line("Elo: ", num(v.elo()) + " (peak " + num(v.peakElo()) + ")"),
-                line("Fights: ", v.validFights() + " valid, " + v.wins() + "W / " + v.losses() + "L / "
-                        + v.draws() + "D"))));
+        List<Component> summary = new ArrayList<>();
+        if (kit != null) summary.add(line("Kit: ", kit.label().english()));
+        summary.add(line("Tier: ", kit == null ? tierText(v, false)
+                : tierText(v, true) + ", " + confidence(kit).toLowerCase(Locale.ROOT)));
+        summary.add(line("Skill Score: ", num(v.skill()) + " / 1000"));
+        // There is no Elo per kit
+        summary.add(line(kit == null ? "Elo: " : "Elo (overall): ",
+                num(v.elo()) + " (peak " + num(v.peakElo()) + ")"));
+        summary.add(line("Fights: ", v.validFights() + " valid, " + v.wins() + "W / " + v.losses() + "L / "
+                + v.draws() + "D"));
+        c.setItem(HEAD, named(skull, text(v.name(), ChatFormatting.GOLD), summary));
         c.setItem(STYLE, named(new ItemStack(Items.NAME_TAG), text("Combat style", ChatFormatting.AQUA),
                 v.styleTags().isEmpty() ? List.of(gray("No data yet"))
                         : v.styleTags().stream().<Component>map(t -> text("• " + t.english(), ChatFormatting.WHITE)).toList()));
@@ -90,11 +127,36 @@ public final class DossierChestLayout {
         if (tips.isEmpty()) tips.add(gray("No tips yet"));
         c.setItem(RECOMMENDATIONS, named(new ItemStack(Items.BOOK), text("Recommendations", ChatFormatting.AQUA), tips));
         c.setItem(CLOSE, named(new ItemStack(Items.BARRIER), text("Close", ChatFormatting.RED), List.of()));
-        return c;
+        KIT_BUTTONS.forEach((slot, button) -> c.setItem(slot, kitButton(button, dossiers, button.key.equals(tab))));
     }
 
-    private static ItemStack tier(DossierView v) {
+    private static ItemStack kitButton(KitButton button, KitDossiers dossiers, boolean selected) {
+        KitDossiers.KitTab kit = dossiers.tab(button.key);
+        String name = Texts.kit(button.key).english();
+        if (kit == null && !button.key.equals(KitDossiers.OVERALL)) {
+            return named(new ItemStack(Items.GRAY_DYE), text(name, ChatFormatting.GRAY), List.of(gray("No fights yet")));
+        }
+        DossierView v = dossiers.view(button.key);
         List<Component> lore = new ArrayList<>();
+        lore.add(line("Tier: ", tierText(v, kit != null)));
+        lore.add(line("Fights: ", v.validFights() + " valid"));
+        if (kit != null) lore.add(gray(confidence(kit)));
+        if (selected) lore.add(text("Selected", ChatFormatting.GREEN));
+        ItemStack stack = named(new ItemStack(button.item),
+                text(name, selected ? ChatFormatting.GREEN : ChatFormatting.WHITE), lore);
+        // Also set to false: an end crystal glints by itself and would look selected
+        stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, selected);
+        return stack;
+    }
+
+    private static String confidence(KitDossiers.KitTab kit) {
+        return Texts.confidence(kit.confidence()).english();
+    }
+
+    /** @param kit the kit of this page, or null for the overall one */
+    private static ItemStack tier(DossierView v, KitDossiers.KitTab kit) {
+        List<Component> lore = new ArrayList<>();
+        if (kit != null) lore.add(gray(confidence(kit)));
         lore.add(line("Skill Score: ", num(v.skill())));
         if (v.provisionalTier() != null) {
             lore.add(line("About: ", v.provisionalTier() + ", " + v.fightsToRank() + " more valid fights"));
@@ -105,12 +167,12 @@ public final class DossierChestLayout {
             lore.add(line("Next: ", v.nextTier() + ", " + num(v.pointsToNextTier()) + " Skill to go"));
             lore.add(text(bar(v.tierProgress()) + " " + pct(v.tierProgress()), ChatFormatting.GREEN));
         }
-        MutableComponent name = text("Tier " + tierText(v), ChatFormatting.WHITE)
+        MutableComponent name = text("Tier " + tierText(v, kit != null), ChatFormatting.WHITE)
                 .withStyle(style -> style.withColor(PvpTier.valueOf(v.tier()).color()));
         return named(new ItemStack(Items.NETHER_STAR), name, lore);
     }
 
-    private static void progress(SimpleContainer c, DossierView v) {
+    private static void progress(Container c, DossierView v) {
         int filled = (int) Math.floor(v.tierProgress() * PROGRESS_SLOTS + 1e-9);
         Component name = text(v.nextTier() == null ? "Top tier"
                 : "Progress to " + v.nextTier() + ": " + pct(v.tierProgress()), ChatFormatting.GREEN);
@@ -172,8 +234,10 @@ public final class DossierChestLayout {
         return stack;
     }
 
-    private static String tierText(DossierView v) {
-        return v.provisionalTier() == null ? v.tier() : v.tier() + " (about " + v.provisionalTier() + ")";
+    /** @param approximate the tier of a kit, which rests on fewer fights than the player's own */
+    private static String tierText(DossierView v, boolean approximate) {
+        if (v.provisionalTier() != null) return v.tier() + " (about " + v.provisionalTier() + ")";
+        return approximate ? APPROXIMATELY + v.tier() : v.tier();
     }
 
     /** Names and lore are italic by default; dossier text is not. */
