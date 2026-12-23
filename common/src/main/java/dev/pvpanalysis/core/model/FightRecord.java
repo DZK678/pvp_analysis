@@ -11,7 +11,7 @@ import java.util.UUID;
 /** One finished fight: a line of fights_history.jsonl and the webhook payload. Serialised in snake_case. */
 public final class FightRecord {
     /** Raised when the fields of a record change; records without the field are version 1. */
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4;
 
     public UUID fightId;
     /** When the fight was closed, epoch millis. Never decreases down the history file. */
@@ -199,6 +199,33 @@ public final class FightRecord {
         /** Keyed by {@link Vulnerability}. */
         public Map<String, Integer> opponentWindows;
         public Map<String, Integer> opponentWindowsConverted;
+
+        // Schema version 4, also diagnostics only: the connection and the precision of the melee. Filled by
+        // Telemetry, read by nothing. Distances are blocks from the eyes to the hitbox
+        /** Answered probes; pingAvgMs is vanilla's own, much slower estimate. */
+        public Integer rttSamples;
+        public Integer rttMedianMs;
+        public Integer rttP95Ms;
+        public Integer rttJitterMs;
+        /** Melee attacks that touched an opponent, damaging or not, and swings into the air at one. */
+        public Integer swingAttacks;
+        public Integer swingMisses;
+        public Double swingAccuracy;
+        /** Charged hits after an earlier hit had ended the sprint, and those that were sprint hits again. */
+        public Integer sprintResetChances;
+        public Integer sprintResetHits;
+        public Integer sprintResetAvgMs;
+        /** As the server saw it. */
+        public Integer distanceHits;
+        public Double hitDistanceAvg;
+        /** As the attacker saw it: an estimate, never evidence against a player. */
+        public Integer rewoundHits;
+        public Double hitDistanceRewoundAvg;
+        public Integer rewoundHitsBeyondReach;
+        /** How much further away the attacker was for the victim than the victim for the attacker. */
+        public Integer asymmetryHits;
+        public Double distanceAsymmetryAvg;
+        public Integer outrangingHits;
     }
 
     public static final class LostItem {

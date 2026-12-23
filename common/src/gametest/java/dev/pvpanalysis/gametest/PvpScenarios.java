@@ -35,15 +35,22 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundPingPacket;
+import net.minecraft.network.protocol.common.ServerboundPongPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ServerboundSwingPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.monster.Zombie;
@@ -87,8 +94,10 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -1365,7 +1374,7 @@ public final class PvpScenarios {
             equal(h, "metadata and fights", Integer.parseInt(m.group(1)) + 1, lines.size());
             JsonObject metadata = JsonParser.parseString(lines.get(0)).getAsJsonObject();
             equal(h, "loader", loader, metadata.get("loader").getAsString());
-            equal(h, "dataset version", 4, metadata.get("dataset_version").getAsInt());
+            equal(h, "dataset version", 5, metadata.get("dataset_version").getAsInt());
             equal(h, "minecraft", "1.21.1", metadata.get("minecraft_version").getAsString());
             h.assertTrue(metadata.get("mod_version").getAsString().matches("\\d.*"), "mod version: " + metadata);
             String text = String.join("\n", lines);
@@ -1586,6 +1595,171 @@ public final class PvpScenarios {
             quit(b);
             h.succeed();
         });
+    }
+
+    /**
+     * The diagnostics of record layout 4 from real packets: pings, swings with and without a reason, a sprint reset
+     * and a hit on a player who runs away. Changes the config, so it needs its own batch.
+     */
+    public static void precision(GameTestHelper h) {
+        ServerPlayer a = join(h, 1.5, 4.5);
+        ServerPlayer b = join(h, 3.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+        b.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 1000, 3));
+        BlockPos floor = h.absolutePos(new BlockPos(1, 1, 3));
+        double step = 0.08;
+        boolean[] answering = {false};
+        boolean[] running = {false};
+        Map<ServerPlayer, Set<Integer>> answered = Map.of(a, new HashSet<>(), b, new HashSet<>());
+        List<Double> distances = new ArrayList<>();
+        Runnable strike = () -> {
+            b.invulnerableTime = 0;
+            distances.add(Math.sqrt(b.getBoundingBox().distanceToSqr(a.getEyePosition())));
+        };
+
+        h.onEachTick(() -> {
+            if (running[0]) b.setPos(b.getX() + step, b.getY(), b.getZ());
+            if (!answering[0]) return;
+            answered.forEach((p, ids) -> {
+                for (ClientboundPingPacket ping : sent(p, ClientboundPingPacket.class)) {
+                    if (ids.add(ping.getId())) p.connection.handlePong(new ServerboundPongPacket(ping.getId()));
+                }
+            });
+        });
+        h.runAtTickTime(READY, () -> {
+            set(h, "measureLatency", "false");
+            h.assertTrue(h.getLevel().getBlockState(floor).isSolid(), "there should be a floor to dig in");
+            face(a, b);
+            face(b, a);
+            select(a, 0);
+            select(b, 3); // not AFK
+            strike.run();
+            exchange(a, b);
+        });
+        h.runAtTickTime(READY + 15, () -> {
+            equal(h, "no pings while switched off", 0, sent(a, ClientboundPingPacket.class).size());
+            set(h, "measureLatency", "true");
+        });
+        h.runAtTickTime(READY + 18, () -> {
+            List<ClientboundPingPacket> pings = sent(a, ClientboundPingPacket.class);
+            equal(h, "the first ping goes out at once, the next after 10 ticks", 1, pings.size());
+            equal(h, "id outside 16 bits", 0x5A50, pings.get(0).getId() >>> 16);
+            a.connection.handlePong(new ServerboundPongPacket(pings.get(0).getId() + 1));
+            a.connection.handlePong(new ServerboundPongPacket(pings.get(0).getId() & 0xFFFF));
+            answering[0] = true;
+        });
+        h.runAtTickTime(READY + 25, () -> swing(a)); // the only miss
+        h.runAtTickTime(READY + 30, () -> {
+            dig(a, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, floor);
+            swing(a);
+        });
+        h.runAtTickTime(READY + 31, () -> swing(a));
+        h.runAtTickTime(READY + 34, () -> {
+            swing(a); // too late for the unbroken row of swings: only the server knows that a is still digging
+            dig(a, ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, floor);
+        });
+        h.runAtTickTime(READY + 35, () -> {
+            a.connection.handleUseItem(
+                    new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, a.getYRot(), a.getXRot()));
+            swing(a);
+        });
+        h.runAtTickTime(READY + 36, () -> {
+            a.connection.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(floor), Direction.UP, floor, false), 0));
+            swing(a);
+        });
+        h.runAtTickTime(READY + 37, () -> {
+            dig(a, ServerboundPlayerActionPacket.Action.DROP_ITEM, BlockPos.ZERO);
+            h.assertTrue(a.getMainHandItem().isEmpty(), "the sword should be dropped");
+            a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_SWORD));
+            swing(a);
+        });
+        // Thrown out of the open inventory: the swing comes first
+        h.runAtTickTime(READY + 40, () -> {
+            swing(a);
+            a.connection.handleContainerClick(new ServerboundContainerClickPacket(a.containerMenu.containerId,
+                    a.containerMenu.getStateId(), -999, 0, ClickType.PICKUP, ItemStack.EMPTY,
+                    new Int2ObjectOpenHashMap<>()));
+        });
+        // The server shows a their own swing, and the client reports it back
+        h.runAtTickTime(READY + 48, () -> a.swing(InteractionHand.MAIN_HAND, true));
+        h.runAtTickTime(READY + 52, () -> swing(a));
+        // Every swing has reset the charge of the attack
+        h.runAtTickTime(READY + 68, () -> {
+            command(a, ServerboundPlayerCommandPacket.Action.START_SPRINTING);
+            strike.run();
+            attackAndSwing(a, b);
+            h.assertFalse(a.isSprinting(), "a sprint hit should end the sprint");
+        });
+        h.runAtTickTime(READY + 73, () -> {
+            command(a, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING);
+            command(a, ServerboundPlayerCommandPacket.Action.START_SPRINTING);
+        });
+        h.runAtTickTime(READY + 88, () -> {
+            strike.run();
+            attackAndSwing(a, b);
+            running[0] = true;
+        });
+        for (int tick : new int[]{108, 123, 138}) {
+            h.runAtTickTime(READY + tick, () -> {
+                strike.run();
+                a.attack(b);
+            });
+        }
+        h.runAtTickTime(READY + 139, () -> running[0] = answering[0] = false);
+        h.runAtTickTime(READY + 142, () -> fallOutOfWorld(b));
+        h.runAtTickTime(READY + 145, () -> {
+            FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
+            FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
+            h.assertTrue(answered.get(a).size() > 5, "pings: " + answered.get(a).size());
+            equal(h, "samples a", answered.get(a).size(), pa.rttSamples);
+            equal(h, "samples b", answered.get(b).size(), pb.rttSamples);
+            h.assertTrue(pa.rttMedianMs != null && pa.rttP95Ms >= pa.rttMedianMs && pa.rttJitterMs != null, "rtt");
+
+            equal(h, "attacks", 6, pa.swingAttacks);
+            equal(h, "misses", 1, pa.swingMisses);
+            equal(h, "accuracy", 0.857, pa.swingAccuracy);
+            equal(h, "b has only fists", 0, pb.swingAttacks);
+
+            equal(h, "sprint hits", 2, pa.sprintHits);
+            equal(h, "resets", 1, pa.sprintResetHits);
+            equal(h, "chances, with the three slow hits at the end", 4, pa.sprintResetChances);
+            equal(h, "reset time", 250, pa.sprintResetAvgMs);
+
+            double sum = distances.stream().mapToDouble(Double::doubleValue).sum();
+            equal(h, "distance hits", 6, pa.distanceHits);
+            h.assertTrue(Math.abs(sum / 6 - pa.hitDistanceAvg) < 0.011, "distance: " + pa.hitDistanceAvg);
+            equal(h, "all but the first, which had no latency yet", 5, pa.rewoundHits);
+            // Three of them saw b at least the view delay ago; the round trip adds what this machine needs
+            double unmoved = (sum - distances.get(0)) / 5;
+            double least = 3 * step * 3 / 5;
+            h.assertTrue(pa.hitDistanceRewoundAvg < unmoved - least + 0.011
+                            && pa.hitDistanceRewoundAvg > unmoved - 4 * least,
+                    "rewound: " + pa.hitDistanceRewoundAvg + ", now " + unmoved);
+            equal(h, "asymmetry hits", 5, pa.asymmetryHits);
+            h.assertTrue(pa.distanceAsymmetryAvg >= least - 0.011, "asymmetry: " + pa.distanceAsymmetryAvg);
+            equal(h, "b never hit back later", 0, pb.rewoundHits);
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    private static void swing(ServerPlayer p) {
+        p.connection.handleAnimate(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+    }
+
+    private static void attackAndSwing(ServerPlayer p, ServerPlayer target) {
+        p.connection.handleInteract(ServerboundInteractPacket.createAttackPacket(target, false));
+        swing(p);
+    }
+
+    private static void dig(ServerPlayer p, ServerboundPlayerActionPacket.Action action, BlockPos pos) {
+        p.connection.handlePlayerAction(new ServerboundPlayerActionPacket(action, pos, Direction.UP));
+    }
+
+    private static void command(ServerPlayer p, ServerboundPlayerCommandPacket.Action action) {
+        p.connection.handlePlayerCommand(new ServerboundPlayerCommandPacket(p, action));
     }
 
     /** An ender pearl thrown at the floor beside the player lands within this call and teleports them. */

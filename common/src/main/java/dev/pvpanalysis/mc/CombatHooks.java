@@ -4,6 +4,8 @@ import dev.pvpanalysis.Constants;
 import dev.pvpanalysis.core.Notifier;
 import dev.pvpanalysis.core.PvpAnalysis;
 import dev.pvpanalysis.core.combat.OpGearRule;
+import dev.pvpanalysis.core.combat.PositionHistory;
+import dev.pvpanalysis.core.combat.SwingFilter;
 import dev.pvpanalysis.core.combat.VoidReason;
 import dev.pvpanalysis.core.model.ArmorPiece;
 import dev.pvpanalysis.core.model.CobwebTrap;
@@ -25,6 +27,7 @@ import dev.pvpanalysis.core.technique.TechniqueDetector;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.mixin.PlayerListInvoker;
 import dev.pvpanalysis.mixin.ServerCommonPacketListenerImplAccessor;
+import dev.pvpanalysis.mixin.ServerPlayerGameModeAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.component.DataComponents;
@@ -33,6 +36,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.TagKey;
@@ -75,6 +79,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.ObjLongConsumer;
 
 /**
  * Entry points called by the shared mixins and by the loader adapters. Translates Minecraft objects into core events.
@@ -84,7 +89,7 @@ import java.util.WeakHashMap;
 public final class CombatHooks {
     private static final int KNOCKBACK_TICKS = 20;
     /** Moving further than this in one tick is a teleport, not speed. */
-    private static final double MAX_STEP = 10;
+    private static final double MAX_STEP = PositionHistory.MAX_STEP;
     /** Items in this tag are spears, whatever their id; empty by default, for datapacks and backport mods. */
     public static final TagKey<Item> SPEARS =
             TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "spears"));
@@ -94,6 +99,8 @@ public final class CombatHooks {
     private static final float SPRINT_HIT_CHARGE = 0.9F;
     /** An opponent further away than this cannot punish eating or have been the target of a mace swing. */
     private static final double WINDOW_RANGE = 8;
+    /** A swing into the air is a miss only with an opponent this close: the reach of a player, 3, and a half more. */
+    private static final double MISS_RANGE = 4.5;
     private static final Set<String> HEALING_FOODS =
             Set.of("minecraft:golden_apple", "minecraft:enchanted_golden_apple");
 
@@ -132,6 +139,10 @@ public final class CombatHooks {
     private static ServerPlayer swinging;
     private static float swingCharge;
     private static boolean swingSprint;
+    private static Entity swingTarget;
+    /** Whether the attack counts for the swing accuracy, decided before it can break the weapon. */
+    private static boolean swingWithWeapon;
+    private static final PrecisionTracker precision = new PrecisionTracker();
     /** The player an instant damage effect is hurting right now, and its level: it is never an active effect. */
     private static ServerPlayer harmed;
     private static int harmLevel;
@@ -172,7 +183,9 @@ public final class CombatHooks {
         debuffClouds.clear();
         cartOwners.clear();
         cobwebs.clear();
+        precision.clear();
         swinging = null;
+        swingTarget = null;
         harmed = null;
     }
 
@@ -180,6 +193,7 @@ public final class CombatHooks {
         // All are only valid inside a vanilla call. If another mod threw out of it, the RETURN hook never ran
         interacting = null;
         swinging = null;
+        swingTarget = null;
         harmed = null;
         guard(() -> {
             for (ServerPlayer p : s.getPlayerList().getPlayers()) {
@@ -195,6 +209,9 @@ public final class CombatHooks {
             long nanos = s.getTickTimesNanos()[Math.floorMod(s.getTickCount() - 1, s.getTickTimesNanos().length)];
             if (nanos > 0) core.sessions.onServerTickTime(nanos / 1e6);
             core.tick(s.getTickCount());
+            for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+                if (!fake(p)) precision.tick(p, core);
+            }
             gone.keySet().removeIf(id -> !core.sessions.isAwaitingReturn(id));
         });
     }
@@ -209,6 +226,7 @@ public final class CombatHooks {
             lastHurt.remove(id);
             positions.remove(id);
             velocities.remove(id);
+            precision.remove(id);
         });
         guard(() -> core.spars.onQuit(player.getUUID()));
     }
@@ -288,11 +306,20 @@ public final class CombatHooks {
             boolean spearRaised = blow.spearRaised();
             double charge = kind == DamageKind.MELEE && swinging == attacker ? swingCharge : Double.NaN;
             if (attacker.isFallFlying()) core.sessions.onGliding(attacker.getUUID());
-            core.sessions.onHit(new Hit(attacker.getUUID(), victim.getUUID(), amount, kind,
+            for (ServerPlayer p : List.of(attacker, victim)) {
+                // Someone who has left can still hurt with what they left behind
+                if (!core.sessions.isInCombat(p.getUUID()) && !p.hasDisconnected()) precision.start(p);
+            }
+            Hit hit = new Hit(attacker.getUUID(), victim.getUUID(), amount, kind,
                     ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear, charge,
                     swinging == attacker && swingSprint, spear, spearRaised,
                     spear ? reach(attacker, victim) : 0, spear ? closingSpeed(attacker, victim) : 0,
-                    isConsuming(victim)));
+                    isConsuming(victim));
+            core.sessions.onHit(hit);
+            if (kind == DamageKind.MELEE && !spear && swinging == attacker && swingTarget == victim) {
+                core.sessions.onDirectHit(hit, precision.reach(attacker, victim, reach(attacker, victim),
+                        core.config.get().measureLatency));
+            }
             reportHealth(victim);
             // Not left to the next tick: a killing blow drops the victim's gear
             checkGear(attacker, weapon);
@@ -394,6 +421,63 @@ public final class CombatHooks {
         });
     }
 
+    /**
+     * The same swing for the swing accuracy: a miss when nothing explains it and an opponent stood right there. No
+     * activity either, nor is anything else down to {@link #sprintStarted}.
+     */
+    public static void checkAirSwing(ServerPlayer player) {
+        withSwings(player, (swings, now) -> {
+            if (!swings.isAirSwing(now, ((ServerPlayerGameModeAccessor) player.gameMode).pvpAnalysis$isDestroyingBlock())
+                    || !core.sessions.isInCombat(player.getUUID()) || !isMeleeWeapon(player.getMainHandItem())
+                    || !facesOpponent(player)) return;
+            swings.missed(now);
+            core.sessions.onSwingMiss(player.getUUID());
+        });
+    }
+
+    /** The client attacked or used something; its swing follows. */
+    public static void swingExplained(ServerPlayer player) {
+        withSwings(player, SwingFilter::reason);
+    }
+
+    public static void playerAction(ServerPlayer player, ServerboundPlayerActionPacket.Action action) {
+        withSwings(player, (swings, now) -> {
+            switch (action) {
+                case START_DESTROY_BLOCK -> swings.digStarted(now);
+                case STOP_DESTROY_BLOCK -> swings.digFinished(now);
+                case ABORT_DESTROY_BLOCK -> swings.digAborted();
+                case DROP_ITEM, DROP_ALL_ITEMS -> swings.reason(now);
+                default -> { // sent without a swing
+                }
+            }
+        });
+    }
+
+    /** The server shows the player a swing of their own, which the client will report back. */
+    public static void swingShown(ServerPlayer player) {
+        withSwings(player, SwingFilter::echoExpected);
+    }
+
+    public static void menuClicked(ServerPlayer player) {
+        withSwings(player, (swings, now) -> {
+            if (swings.menuClicked(now)) core.sessions.onSwingMissTakenBack(player.getUUID());
+        });
+    }
+
+    public static void sprintStarted(ServerPlayer player) {
+        guard(() -> {
+            if (!ignored(player) && !fake(player)) core.sessions.onSprintStart(player.getUUID());
+        });
+    }
+
+    private static void withSwings(ServerPlayer player, ObjLongConsumer<SwingFilter> action) {
+        guard(() -> {
+            if (!ignored(player) && !fake(player) && player.connection instanceof CombatConnection c) {
+                action.accept(c.pvpAnalysis$swings(), core.sessions.now());
+            }
+        });
+    }
+
     /** Food or drink was finished; {@link #itemConsumed} is shared with thrown items, so it cannot tell. */
     public static void useFinished(ServerPlayer player) {
         guard(() -> {
@@ -402,14 +486,26 @@ public final class CombatHooks {
     }
 
     /** {@code Player.attack} begins; the charge is read before vanilla resets it. */
-    public static void swingStarted(ServerPlayer player, float charge, boolean sprinting) {
+    public static void swingStarted(ServerPlayer player, Entity target, float charge, boolean sprinting) {
         swinging = player;
         swingCharge = charge;
         swingSprint = sprinting && charge > SPRINT_HIT_CHARGE;
+        swingTarget = target;
+        swingWithWeapon = false;
+        guard(() -> swingWithWeapon = isMeleeWeapon(player.getMainHandItem()));
     }
 
     public static void swingFinished(ServerPlayer player) {
-        if (swinging == player) swinging = null;
+        if (swinging != player) return;
+        Entity target = swingTarget;
+        swinging = null;
+        swingTarget = null;
+        guard(() -> {
+            if (swingWithWeapon && target instanceof ServerPlayer victim && !fake(player) && !fake(victim)
+                    && !ignored(player) && !ignored(victim)) {
+                core.sessions.onSwingAttack(player.getUUID(), victim.getUUID());
+            }
+        });
     }
 
     /** Being knocked up is not a jump, and not activity of the player either. */
@@ -433,6 +529,7 @@ public final class CombatHooks {
 
     public static void pearlLanded(ServerPlayer player) {
         guard(() -> {
+            precision.teleported(player.getUUID());
             if (!ignored(player) && !fake(player)) core.sessions.onPearlLanded(player.getUUID());
         });
     }
@@ -785,6 +882,24 @@ public final class CombatHooks {
             if (o != null && o.level() == p.level() && o.distanceToSqr(p) <= WINDOW_RANGE * WINDOW_RANGE) near.add(id);
         }
         return near;
+    }
+
+    /** An active opponent within {@link #MISS_RANGE}, not behind the player's back. */
+    private static boolean facesOpponent(ServerPlayer p) {
+        Vec3 eye = p.getEyePosition();
+        Vec3 look = p.getLookAngle();
+        for (UUID id : core.sessions.activeOpponents(p.getUUID())) {
+            ServerPlayer o = server.getPlayerList().getPlayer(id);
+            if (o != null && o.isAlive() && o.level() == p.level()
+                    && o.getBoundingBox().distanceToSqr(eye) <= MISS_RANGE * MISS_RANGE
+                    && o.getBoundingBox().getCenter().subtract(eye).dot(look) > 0) return true;
+        }
+        return false;
+    }
+
+    /** What the swing accuracy is measured with. */
+    private static boolean isMeleeWeapon(ItemStack stack) {
+        return WeaponKind.of(ItemConverter.id(stack)).isMelee() && !isSpear(stack);
     }
 
     private static boolean isShield(ItemStack stack) {

@@ -51,6 +51,13 @@ public final class PvpConfig {
     public int sparDurationMinutes = 30;
     public int sparInviteTimeoutSeconds = 60;
 
+    // Diagnostics
+    /**
+     * Pings players in combat to measure their real round trip time; it shapes no score. Turn it off where another
+     * mod objects to extra pings.
+     */
+    public boolean measureLatency = true;
+
     // Skill score
     public int skillWindow = 25;
     public int minFightsForTop = 5;

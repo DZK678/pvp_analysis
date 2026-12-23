@@ -204,7 +204,8 @@ class DatasetExporterTest {
     void everySettingIsEitherExportedOrKeptPrivate() {
         Set<String> all = new TreeSet<>(DatasetExporter.BALANCE_SETTINGS);
         all.addAll(List.of("silentTracking", "commandPermissionLevel", "viewOthersPermissionLevel", "sparEnabled",
-                "sparDurationMinutes", "sparInviteTimeoutSeconds", "minFightsForTop", "topSize", "webhook"));
+                "sparDurationMinutes", "sparInviteTimeoutSeconds", "minFightsForTop", "topSize", "webhook",
+                "measureLatency"));
         assertEquals(new TreeSet<>(Arrays.stream(PvpConfig.class.getFields())
                 .filter(f -> !Modifier.isStatic(f.getModifiers())).map(Field::getName).toList()), all);
     }

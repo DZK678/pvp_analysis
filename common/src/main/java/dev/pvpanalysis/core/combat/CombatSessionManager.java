@@ -11,6 +11,7 @@ import dev.pvpanalysis.core.model.DisconnectReason;
 import dev.pvpanalysis.core.model.DisconnectStatus;
 import dev.pvpanalysis.core.model.EndReason;
 import dev.pvpanalysis.core.model.Hit;
+import dev.pvpanalysis.core.model.HitReach;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.Meal;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
@@ -446,6 +447,45 @@ public final class CombatSessionManager {
         }
     }
 
+    /** An answered latency probe. Like the vanilla ping it describes the connection, so it always counts. */
+    public void onRtt(UUID player, double millis) {
+        if (isInCombat(player)) active(player).telemetry.precision.rtt(millis, now);
+    }
+
+    /**
+     * A melee attack has touched an opponent, damaging or not; called when it is over, so a first hit has started
+     * the fight and a killing blow has ended the victim's part. Like everything from here to {@link #onDirectHit} it
+     * is no activity: the AFK check must not see it.
+     */
+    public void onSwingAttack(UUID attacker, UUID victim) {
+        ParticipantState a = inSessionWith(attacker, victim);
+        if (a != null) a.telemetry.precision.attack(atAction(attacker));
+    }
+
+    /** A swing into the air at an opponent. */
+    public void onSwingMiss(UUID player) {
+        if (isInCombat(player)) active(player).telemetry.precision.miss(atAction(player));
+    }
+
+    /** The last {@link #onSwingMiss} was no attack after all. */
+    public void onSwingMissTakenBack(UUID player) {
+        if (isInCombat(player)) active(player).telemetry.precision.missTakenBack();
+    }
+
+    /** The client has started to sprint. */
+    public void onSprintStart(UUID player) {
+        if (isInCombat(player)) active(player).telemetry.precision.sprintStarted(now);
+    }
+
+    /**
+     * More about a hit {@link #onHit} has just been told of: the victim was the target of the attack, not someone
+     * the sweep caught, and the weapon was no spear.
+     */
+    public void onDirectHit(Hit hit, HitReach reach) {
+        ParticipantState a = inSessionWith(hit.attacker(), hit.victim());
+        if (a != null) a.telemetry.precision.directHit(hit.attackCharge(), hit.sprint(), reach, now);
+    }
+
     /** Death, quit or the end of the tag: nothing can be used against this player any more. */
     private void forgetWindowsOn(UUID player) {
         for (CombatSession s : sessions) {
@@ -454,7 +494,7 @@ public final class CombatSessionManager {
     }
 
     private void dropRunning(ParticipantState p) {
-        p.telemetry.reactions.clear();
+        p.telemetry.clear();
         forgetWindowsOn(p.uuid);
     }
 
