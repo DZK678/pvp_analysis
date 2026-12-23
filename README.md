@@ -110,6 +110,7 @@ When an update changes a default, the file is updated on the next start, but onl
 | `efficiencyCostReference` | `300` | Value of consumables per 100 damage at which Resource Efficiency is 0.5 |
 | `armorWearPointValue` | `0` | Price of one lost armor point in the spent value and Resource Efficiency |
 | `opponentMinFights` / `opponentFullFights` | `3` / `5` | Valid fights from which an opponent's Skill starts to count, and counts fully |
+| `measureLatency` | `true` | Ping players in combat twice a second to measure their latency for the [diagnostics](#dataset-version-5). Off: no pings, and no distances as the players saw them |
 | `opponentCeilingMargin` | `250` | A fight can't score above the opponent's Skill plus this |
 | `weakOpponentWeight` | `0.5` | Weight of a win over a far weaker opponent |
 | `healWasteHealthFraction` | `0.85` | Instant health used above this share of max health is wasted. A golden apple is wasted only if absorption and saturation were full too |
@@ -378,13 +379,13 @@ Fight statistics stay exact, so someone who already has your history or webhook 
 
 Item ids are kept as they are, in `gear`, `consumables`, `lost_loot` and the `itemValues` of the metadata. Ids from other mods (`somemod:ruby_sword`) tell what your server runs; look through the file if that matters to you.
 
-### Dataset version 4
+### Dataset version 5
 
 Each fight also carries raw diagnostics for calibration. They are in `fights_history.jsonl` and the webhook too, and none of them changes Skill Score, Elo or the winner.
 
 | Per fight | Meaning |
 |---|---|
-| `schema_version`, `mod_version` | Record layout (3) and the mod that wrote it; records without them are older |
+| `schema_version`, `mod_version` | Record layout (4) and the mod that wrote it; records without them are older |
 | `balance_config_hash` | 12 hex digits of SHA-256 over the balance settings only, so fights judged by the same rules can be grouped. The metadata line has the hash of the current settings |
 | `end_reason` | `death`, `timeout`, `combat_log`, `cancel` (broken off without a penalty, e.g. a kick) or `shutdown`. Voided fights are never stored |
 | `avg_mspt` | Mean server tick time up to the last blow, whole ms |
@@ -414,12 +415,33 @@ Each fight also carries raw diagnostics for calibration. They are in `fights_his
 | `mace_misses`, `mace_misses_punished` | Falling mace swings with an opponent within 8 blocks that hit nothing by the landing (or 40 ticks); those followed by opponent damage within 50 ticks |
 | `mace_miss_fall_damage`, `mace_miss_damage_taken` | Fall damage taken because of misses (up to the first landing), and opponent damage within 50 ticks after a miss |
 | `opponent_windows`, `opponent_windows_converted` | Moments in which an opponent was open, and those the player used to deal damage, each with the keys `shield_disabled` (100 ticks after the player's own shield break), `consuming` (an opponent within 8 blocks who has been eating or drinking for 5 ticks, until they stop) and `mace_miss` (50 ticks after an opponent's miss) |
+| `rtt_samples`, `rtt_median_ms`, `rtt_p95_ms`, `rtt_jitter_ms` | Answered latency pings, one every 10 ticks in combat; their median and 95th percentile, rounded to 25 ms; the mean difference between two consecutive ones, to 5 ms |
+| `swing_attacks`, `swing_misses`, `swing_accuracy` | Attacks with a melee weapon that touched an opponent, also a shield or an invulnerable one; swings into the air with an opponent within 4.5 blocks in front of the player; attacks / (attacks + misses). Spears are left out |
+| `sprint_reset_chances`, `sprint_reset_hits`, `sprint_reset_avg_ms` | Charged hits without a crit, at most 60 ticks after the previous hit, before which a sprint hit had ended the sprint on the server; those that were sprint hits again; the mean time from a hit to the next start of the sprint over those |
+| `distance_hits`, `hit_distance_avg` | Direct melee hits (no sweep, no spear) and the mean distance from the attacker's eyes to the victim's hitbox, in blocks, as the server sees it |
+| `rewound_hits`, `hit_distance_rewound_avg` | The same to where the attacker saw the victim |
+| `rewound_hits_beyond_reach` | Of those, hits from more than 0.3 blocks beyond the attacker's reach. It shows how wrong the estimate is, not who cheats |
+| `asymmetry_hits`, `distance_asymmetry_avg` | How much further away the victim saw the attacker than the attacker saw the victim; positive when the attacker hit from where the victim could reach worse |
+| `outranging_hits` | Hits within the attacker's reach while the victim saw the attacker beyond their own, both with 0.3 blocks to spare |
 
-A value that could not be measured is absent, not 0: the four low health fields when health was never seen, each attack charge average without a measured hit, `combo_taken_avg_ms` without a streak of 3, both `totemless_*` fields when the player had no totem at all (none in a hand, popped or found during a threat). Both window maps always hold all three keys. A fight stays open until the combat tag runs out; health, gliding, environment damage, water, totem ticks, meals that no blow fell into, mace misses, the windows of those meals and misses, and `avg_mspt` from after its last blow are left out.
+A value that could not be measured is absent, not 0: the four low health fields when health was never seen, each attack charge average without a measured hit, `combo_taken_avg_ms` without a streak of 3, both `totemless_*` fields when the player had no totem at all (none in a hand, popped or found during a threat), the round trip times without an answered ping (the jitter needs two), `swing_accuracy` without attacks and misses, `sprint_reset_avg_ms` without a timed reset, and each mean distance without a measured hit. Counts are always written. Both window maps always hold all three keys. A fight stays open until the combat tag runs out; health, gliding, environment damage, water, totem ticks, meals that no blow fell into, mace misses, the windows of those meals and misses, swings, and `avg_mspt` from after its last blow are left out.
 
 Compare a player with themselves: melee hits at 30% health or more are `melee_hits - melee_hits_below_30pct`, and crits likewise `crits - crits_below_30pct`.
 
-Limits of these fields: teammates of a shield breaker get no `shield_disabled` window; a smash into a target that is still invulnerable touches nothing and counts as a miss; conversion is basic, checking only the distance when a window opens, not reach, line of sight or latency. The export holds no names, UUIDs, coordinates, world names, tokens or custom item names.
+Limits of these fields: teammates of a shield breaker get no `shield_disabled` window; a smash into a target that is still invulnerable touches nothing and counts as a miss; conversion is basic, checking only the distance when a window opens, not reach, line of sight or latency.
+
+**Latency.** `ping_avg_ms` is vanilla's own number: a smoothed value, measured every 15 seconds. The `rtt_*` fields are measured twice a second and also contain the wait for the client's next frame, so they are usually a little higher. A proxy or protocol translator may answer pings itself: don't trust an RTT far below the ping of the same player. In fights with more than 4096 samples (about 34 minutes) the median and the percentile describe the newest 4096, while `rtt_samples` and the jitter cover all.
+
+**Swings.** The client doesn't say that it missed; the mod counts a swing for which it sent no reason, such as an attack, a use, digging or a dropped item, in the last 2 ticks. In doubt a swing is not a miss:
+
+- In Survival a click on a block is never a miss, even with an opponent right beside it. In Adventure the client doesn't report such a click, so there it counts as one.
+- An attack the server refuses because of the distance is neither an attack nor a miss.
+- For 6 ticks after a block is broken, no swing is a miss. After a use for which the server plays the swing itself (a bed that explodes, for example), the next swing within 20 ticks isn't one either.
+- A missed mace smash can be in both `mace_misses` and `swing_misses`.
+
+**Distances as the players saw them** are estimates. A client shows other players where they were one round trip and about 3 ticks earlier, so the mod goes back that far in the last positions, which it keeps in memory only during combat. There is no such distance without a measured RTT, with one above 1000 ms, or right after a teleport. Lag spikes, client mods and proxies make single hits wrong: use these fields for statistics over many hits, **never as evidence against a player**. They never change, cancel or check a hit.
+
+The export holds no names, UUIDs, coordinates, world names, tokens or custom item names.
 
 **Comparing tiers across versions:** `tier` in fights recorded before the middle tiers uses the 12-tier scale, and old lines are never rewritten. Recompute it from `skill_after` with one scale before comparing (`UNRANKED` stays as it is). `balance_config_hash` also changes with the thresholds, although the Skill Score and Elo formulas do not, so fights from both sides of the upgrade fall into different groups.
 
@@ -444,7 +466,7 @@ A shortened fight record:
 {
   "type": "1v1",
   "valid": true,
-  "schema_version": 3,
+  "schema_version": 4,
   "end_reason": "combat_log",
   "duration_seconds": 42.5,
   "participants": [
