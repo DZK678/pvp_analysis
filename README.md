@@ -378,13 +378,13 @@ Fight statistics stay exact, so someone who already has your history or webhook 
 
 Item ids are kept as they are, in `gear`, `consumables`, `lost_loot` and the `itemValues` of the metadata. Ids from other mods (`somemod:ruby_sword`) tell what your server runs; look through the file if that matters to you.
 
-### Dataset version 3
+### Dataset version 4
 
 Each fight also carries raw diagnostics for calibration. They are in `fights_history.jsonl` and the webhook too, and none of them changes Skill Score, Elo or the winner.
 
 | Per fight | Meaning |
 |---|---|
-| `schema_version`, `mod_version` | Record layout (2) and the mod that wrote it; records without them are older |
+| `schema_version`, `mod_version` | Record layout (3) and the mod that wrote it; records without them are older |
 | `balance_config_hash` | 12 hex digits of SHA-256 over the balance settings only, so fights judged by the same rules can be grouped. The metadata line has the hash of the current settings |
 | `end_reason` | `death`, `timeout`, `combat_log`, `cancel` (broken off without a penalty, e.g. a kick) or `shutdown`. Voided fights are never stored |
 | `avg_mspt` | Mean server tick time up to the last blow, whole ms |
@@ -402,8 +402,24 @@ Each fight also carries raw diagnostics for calibration. They are in `fights_his
 | `hit_interval_avg_ms`, `hit_interval_median_ms` | Between the player's own damaging hits |
 | `counter_hit_median_ms` | From being hit to hitting that opponent back |
 | `glide_ticks`, `pearls_used`, `crystals_placed`, `anchors_charged` | Elytra flight, ender pearls thrown, crystals and anchor charges during the fight |
+| `shield_disables_taken`, `damage_taken_shield_disabled` | Times an opponent disabled the shield, and their damage taken within 100 ticks after a disable |
+| `melee_hits_below_30pct`, `crits_below_30pct` | Own melee hits, and crits whose hit was dealt, below 30% health |
+| `avg_attack_charge_below_30pct`, `avg_attack_charge_above_30pct` | Mean attack charge of melee hits below 30% health, and at 30% or more (the player's own baseline) |
+| `consumes_finished`, `consumes_interrupted` | Food and drinks finished; uses of at least 5 ticks that ended unfinished because the player let go, switched the slot or died. Damage does not interrupt eating |
+| `damage_taken_consuming` | Opponent damage taken while eating or drinking |
+| `max_combo_taken`, `combos_taken`, `combo_taken_avg_ms` | Longest streak of melee hits taken (from anyone, at most 30 ticks between two), streaks that reached 3 hits and their mean time from the first hit to the last. The player's own hit, a hit on their shield or their death ends a streak. Unlike `max_combo`, it has a time limit |
+| `water_ticks` | Ticks in water |
+| `totemless_threat_ticks`, `totemless_threat_ticks_with_spare` | Ticks under threat (below 30% health, or within 100 ticks of the player's own totem pop) with no totem in either hand; the second counts those with a spare in the inventory, a slow or forgotten re-totem |
+| `mace_smashes` | Own damaging falling mace smashes |
+| `mace_misses`, `mace_misses_punished` | Falling mace swings with an opponent within 8 blocks that hit nothing by the landing (or 40 ticks); those followed by opponent damage within 50 ticks |
+| `mace_miss_fall_damage`, `mace_miss_damage_taken` | Fall damage taken because of misses (up to the first landing), and opponent damage within 50 ticks after a miss |
+| `opponent_windows`, `opponent_windows_converted` | Moments in which an opponent was open, and those the player used to deal damage, each with the keys `shield_disabled` (100 ticks after the player's own shield break), `consuming` (an opponent within 8 blocks who has been eating or drinking for 5 ticks, until they stop) and `mace_miss` (50 ticks after an opponent's miss) |
 
-A value that could not be measured is absent, not 0. A fight stays open until the combat tag runs out; health, gliding, environment damage and `avg_mspt` from after its last blow are left out. The export holds no names, UUIDs, coordinates, world names, tokens or custom item names.
+A value that could not be measured is absent, not 0: the four low health fields when health was never seen, each attack charge average without a measured hit, `combo_taken_avg_ms` without a streak of 3, both `totemless_*` fields when the player had no totem at all (none in a hand, popped or found during a threat). Both window maps always hold all three keys. A fight stays open until the combat tag runs out; health, gliding, environment damage, water, totem ticks, meals that no blow fell into, mace misses, the windows of those meals and misses, and `avg_mspt` from after its last blow are left out.
+
+Compare a player with themselves: melee hits at 30% health or more are `melee_hits - melee_hits_below_30pct`, and crits likewise `crits - crits_below_30pct`.
+
+Limits of these fields: teammates of a shield breaker get no `shield_disabled` window; a smash into a target that is still invulnerable touches nothing and counts as a miss; conversion is basic, checking only the distance when a window opens, not reach, line of sight or latency. The export holds no names, UUIDs, coordinates, world names, tokens or custom item names.
 
 **Comparing tiers across versions:** `tier` in fights recorded before the middle tiers uses the 12-tier scale, and old lines are never rewritten. Recompute it from `skill_after` with one scale before comparing (`UNRANKED` stays as it is). `balance_config_hash` also changes with the thresholds, although the Skill Score and Elo formulas do not, so fights from both sides of the upgrade fall into different groups.
 
@@ -428,7 +444,7 @@ A shortened fight record:
 {
   "type": "1v1",
   "valid": true,
-  "schema_version": 2,
+  "schema_version": 3,
   "end_reason": "combat_log",
   "duration_seconds": 42.5,
   "participants": [
