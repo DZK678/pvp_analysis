@@ -15,6 +15,9 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the logi
 - `./gradlew :common:test` — unit tests only (seconds)
 - `./gradlew :fabric:runGameTest` / `:neoforge:runGameTest` — real fights on a dedicated server; **run after changes in `mc/`, `mixin/`, `network/` or the loader entrypoints**, `build` does not run them
 - `./gradlew :fabric:remapGametestJar` — game tests for checking the production jar (also needs the `fabric-gametest-api-v1` module)
+- `./gradlew publishMods` — dry run of every upload, the files land in `<loader>/build/publishMods/`; `:fabric:publishModrinth`, `:neoforge:publishCurseforge` and so on run one
+- `./gradlew releaseNotes` — the `CHANGELOG.md` section of `mod_version` into `build/release-notes.md`
+- `./gradlew checkRelease` — everything that stands between this commit and a release (with `-Prelease_tag=vX.Y.Z` the tag too); `build` and the dry run do not depend on it
 
 ## Architecture
 
@@ -111,3 +114,21 @@ Minecraft 1.21.1 mod (Java 21, NeoForge + Fabric). All analytics run on the logi
 - `opponent_windows` live in the telemetry of the player who can use them, not of the vulnerable one; a death, quit or expired tag removes the windows on that player from everyone. `onShieldHit` must not call `CombatSession.touch`, so a shield window counts at once.
 - `effects_at_start` is an allowlist of vanilla effects, `start_loadout` holds numbers only and ping is rounded to 25 ms: these files are shared. `balanceHash` covers `BALANCE_SETTINGS` with sorted keys, so private settings never change it.
 - Never register a non-optional payload or a registry entry: vanilla clients would be refused.
+- `mod-publish-plugin` uploads by default. `gradle/publishing.gradle` sets `dryRun` explicitly: only `-Ppublish_release=true` is a real upload. Never put `publish_release` into `gradle.properties`, never pass it while a token is in the environment.
+- `modrinth { }` and `curseforge { }` register the platform wherever they are called, so everything about one, dependencies included, stays inside its `publish_platforms` condition.
+- One upload per job in `release.yml`, and `maxRetries = 1`: neither platform rejects a repeated upload reliably. The plugin would retry an upload whose response was lost, and "Re-run failed jobs" must never repeat one that succeeded.
+- `gradle/release.gradle` has the only parser of `CHANGELOG.md`: the release notes, both platforms and `checkRelease` use it.
+
+## Release protocol
+
+1. Start from a clean, up-to-date `main` with green CI.
+2. On a branch: set `mod_version` (SemVer: patch for fixes, minor for features, major for a break in stored data or config), and move `Unreleased` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, with the link references. Check that both READMEs still match.
+3. Run `./gradlew clean build`, both game tests and `./gradlew publishMods`. Read the dry run output: file names, versions, dependencies, changelog.
+4. Commit as `Release X.Y.Z`, merge into `main`, push, wait for CI.
+5. Run the `release.yml` rehearsal by hand from `main`. It also shows whether the secrets and IDs are set.
+6. Only after the maintainer's explicit approval of this version: `git tag -a vX.Y.Z -m "PvP Analysis X.Y.Z"` and `git push origin vX.Y.Z`. This publishes and cannot be undone.
+7. Check the workflow, the GitHub Release and both project pages.
+
+- When a run fails before `github-release`, nothing is public: fix it on `main`, delete the tag and tag again. After that point never move or reuse the tag: use "Re-run failed jobs" for a failed upload, after checking on the platform that the file is not there, and a new patch version for a faulty jar.
+- Tokens live only in the GitHub Actions secrets `MODRINTH_TOKEN` and `CURSEFORGE_TOKEN`: never in a file, a commit, a command line, a log or a chat. A leaked token is revoked at once, removing the commit is not enough.
+- Never publish from a local machine.

@@ -27,9 +27,10 @@
 
 ## Встановлення
 
-Потрібна Java 21. Покладіть jar у `mods/` сервера або власної гри (для одиночної гри й LAN):
-- Fabric: `fabric/build/libs/pvp_analysis-fabric-1.21.1-1.0.0.jar` + Fabric API
-- NeoForge 21.1.x: `neoforge/build/libs/pvp_analysis-neoforge-1.21.1-1.0.0.jar`
+Завантажте jar для свого завантажувача зі сторінки [GitHub Releases](https://github.com/DZK678/pvp_analysis/releases); що змінилося в кожній версії, описано в [CHANGELOG.md](CHANGELOG.md). Потрібна Java 21. Покладіть jar у `mods/` сервера або власної гри (для одиночної гри й LAN):
+
+- Fabric: `pvp_analysis-fabric-1.21.1-<version>.jar` + Fabric API
+- NeoForge 21.1.x: `pvp_analysis-neoforge-1.21.1-<version>.jar`
 
 **Клієнт — за бажанням.** Той самий jar у `mods/` клієнта (на Fabric ще й Fabric API) дає екран досьє, гарячу клавішу й чат рідною мовою. Ванільні клієнти заходять як звичайно, мають усі команди, а `/pvp menu` відкриває їм скриню. З модом можна далі грати на серверах без нього.
 
