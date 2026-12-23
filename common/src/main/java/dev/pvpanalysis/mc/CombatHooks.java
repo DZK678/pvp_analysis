@@ -60,6 +60,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ShieldItem;
+import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -68,6 +69,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -90,6 +92,8 @@ public final class CombatHooks {
             {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
     /** Vanilla gives sprint knockback only above this attack charge. */
     private static final float SPRINT_HIT_CHARGE = 0.9F;
+    /** An opponent further away than this cannot punish eating or have been the target of a mace swing. */
+    private static final double WINDOW_RANGE = 8;
     private static final Set<String> HEALING_FOODS =
             Set.of("minecraft:golden_apple", "minecraft:enchanted_golden_apple");
 
@@ -267,6 +271,10 @@ public final class CombatHooks {
                 // Not the death the mod deals to a combat logger
                 if (!killingLogger) {
                     core.sessions.onEnvironmentDamage(victim.getUUID(), amount, attacker == victim);
+                    // Ender pearls hurt with fall damage too, after resetting the fall distance
+                    if (source.is(DamageTypeTags.IS_FALL) && victim.fallDistance > 0) {
+                        core.sessions.onFallDamage(victim.getUUID(), amount);
+                    }
                     reportHealth(victim);
                 }
                 checkGear(victim, ItemStack.EMPTY); // a command may have dealt instant damage
@@ -283,7 +291,8 @@ public final class CombatHooks {
             core.sessions.onHit(new Hit(attacker.getUUID(), victim.getUUID(), amount, kind,
                     ItemConverter.convert(weapon, null), attacker.fallDistance, armorWear, charge,
                     swinging == attacker && swingSprint, spear, spearRaised,
-                    spear ? reach(attacker, victim) : 0, spear ? closingSpeed(attacker, victim) : 0));
+                    spear ? reach(attacker, victim) : 0, spear ? closingSpeed(attacker, victim) : 0,
+                    isConsuming(victim)));
             reportHealth(victim);
             // Not left to the next tick: a killing blow drops the victim's gear
             checkGear(attacker, weapon);
@@ -366,6 +375,29 @@ public final class CombatHooks {
             core.sessions.onTotemPop(player.getUUID(), uuid(attackerOf(source)),
                     !holdsTotem(player) && hasTotem(player));
             reportHealth(player);
+        });
+    }
+
+    /**
+     * The client swung the main hand. Only a falling mace swing is of interest, and it is no activity: the AFK check
+     * must not see it.
+     */
+    public static void swung(ServerPlayer player) {
+        guard(() -> {
+            if (ignored(player) || fake(player)) return;
+            UUID id = player.getUUID();
+            if (core.sessions.isInCombat(id)
+                    && WeaponKind.of(ItemConverter.id(player.getMainHandItem())) == WeaponKind.MACE
+                    && core.sessions.wantsMaceSwing(id, player.fallDistance)) {
+                core.sessions.onMaceSwing(id, opponentsInReach(player));
+            }
+        });
+    }
+
+    /** Food or drink was finished; {@link #itemConsumed} is shared with thrown items, so it cannot tell. */
+    public static void useFinished(ServerPlayer player) {
+        guard(() -> {
+            if (!ignored(player) && !fake(player)) core.sessions.onConsumeFinished(player.getUUID());
         });
     }
 
@@ -719,8 +751,40 @@ public final class CombatHooks {
             axe |= isAxe(inventory.getItem(i));
         }
         core.sessions.onKit(id, shield, axe);
-        if (p.isAlive()) core.sessions.onVitals(id, healthFraction(p), p.connection.latency());
+        if (p.isAlive()) {
+            core.sessions.onVitals(id, healthFraction(p), p.connection.latency());
+            trackExposure(p);
+        }
         if (p.isAlive() && core.sessions.awaitsRetotem(id) && holdsTotem(p)) core.sessions.onTotemEquipped(id);
+    }
+
+    /** Eating, water, the totem and the fall of a mace swing, for the diagnostics. */
+    private static void trackExposure(ServerPlayer p) {
+        UUID id = p.getUUID();
+        if (core.sessions.onConsuming(id, isConsuming(p) ? p.getTicksUsingItem() : -1)) {
+            core.sessions.onConsumingSeen(id, opponentsInReach(p));
+        }
+        boolean inWater = p.isInWater();
+        if (inWater) core.sessions.onWater(id);
+        // The inventory is only searched when the core has found the player in danger without a totem in hand
+        if (core.sessions.onTotemCheck(id, holdsTotem(p))) core.sessions.onTotemless(id, hasTotem(p));
+        core.sessions.onFalling(id, inWater || p.onGround());
+    }
+
+    private static boolean isConsuming(ServerPlayer p) {
+        if (!p.isUsingItem()) return false;
+        UseAnim animation = p.getUseItem().getUseAnimation();
+        return animation == UseAnim.EAT || animation == UseAnim.DRINK;
+    }
+
+    /** Active opponents close enough to do something about a moment of weakness. */
+    private static Set<UUID> opponentsInReach(ServerPlayer p) {
+        Set<UUID> near = new HashSet<>();
+        for (UUID id : core.sessions.activeOpponents(p.getUUID())) {
+            ServerPlayer o = server.getPlayerList().getPlayer(id);
+            if (o != null && o.level() == p.level() && o.distanceToSqr(p) <= WINDOW_RANGE * WINDOW_RANGE) near.add(id);
+        }
+        return near;
     }
 
     private static boolean isShield(ItemStack stack) {

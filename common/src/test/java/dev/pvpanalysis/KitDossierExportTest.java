@@ -146,10 +146,10 @@ class KitDossierExportTest {
 
     @Test
     void historyAndDatasetKnowNothingAboutKits() throws Exception {
-        assertEquals(2, FightRecord.SCHEMA_VERSION);
+        assertEquals(3, FightRecord.SCHEMA_VERSION);
         Path file = core.exportDataset(new Environment("1", "test", "1", "1.21.1")).get(10, TimeUnit.SECONDS).file();
         core.close();
-        assertEquals(3, JsonParser.parseString(Files.readAllLines(file).get(0)).getAsJsonObject()
+        assertEquals(4, JsonParser.parseString(Files.readAllLines(file).get(0)).getAsJsonObject()
                 .get("dataset_version").getAsInt());
         for (Path p : List.of(file, dir.resolve("data/fights_history.jsonl"))) {
             for (String line : Files.readAllLines(p)) {

@@ -34,6 +34,7 @@ abstract class ServerPlayerMixin {
         ServerPlayer self = (ServerPlayer) (Object) this;
         if (self.isUsingItem() && !self.getUseItem().isEmpty()) {
             CombatHooks.itemConsumed(self, CombatHooks.itemId(self.getUseItem()));
+            CombatHooks.useFinished(self);
         }
     }
 }

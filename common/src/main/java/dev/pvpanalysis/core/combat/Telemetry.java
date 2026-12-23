@@ -63,6 +63,19 @@ public final class Telemetry {
     private int crystalsPlaced;
     private int anchorsCharged;
 
+    /** Melee hits and crits dealt below {@link #LOW_HEALTH}, and the attack charge on both sides of it. */
+    private int meleeHitsWhileLow;
+    private int critsWhileLow;
+    private double lowChargeSum;
+    private int lowCharges;
+    private double highChargeSum;
+    private int highCharges;
+    /** The last melee hit, for the crit that is reported after it. */
+    private long meleeTick = NONE;
+    private boolean meleeWhileLow;
+
+    final Reactions reactions = new Reactions();
+
     void start(PlayerSnapshot snapshot, long tick) {
         startLoadout = snapshot.loadout();
         // 0 is a blow that a totem is about to undo, or one that kills and says so itself
@@ -70,8 +83,14 @@ public final class Telemetry {
         if (snapshot.pingMs() >= 0) ping(snapshot.pingMs(), tick);
     }
 
-    /** A damaging hit on another player. */
-    void dealt(UUID victim, double amount, DamageBucket bucket, long tick) {
+    /**
+     * A damaging hit on another player.
+     *
+     * @param melee  a melee hit, whatever the weapon
+     * @param charge its attack charge; NaN when unknown
+     */
+    void dealt(UUID victim, double amount, DamageBucket bucket, boolean melee, double charge, long tick) {
+        if (melee) meleeDealt(charge, tick);
         dealt.merge(bucket, amount, Double::sum);
         if (health < LOW_HEALTH) dealtWhileLow += amount;
         if (firstHitTick == NONE) firstHitTick = tick;
@@ -80,6 +99,30 @@ public final class Telemetry {
         lastHitTick = tick;
         Long since = unanswered.remove(victim);
         if (since != null && tick > since) counterHits.add((int) (tick - since));
+    }
+
+    private void meleeDealt(double charge, long tick) {
+        meleeTick = tick;
+        meleeWhileLow = health < LOW_HEALTH;
+        if (Double.isNaN(health)) return;
+        if (meleeWhileLow) meleeHitsWhileLow++;
+        if (Double.isNaN(charge)) return;
+        double clamped = Math.max(0, Math.min(1, charge));
+        if (meleeWhileLow) {
+            lowChargeSum += clamped;
+            lowCharges++;
+        } else {
+            highChargeSum += clamped;
+            highCharges++;
+        }
+    }
+
+    void crit(long tick) {
+        if (tick == meleeTick ? meleeWhileLow : health < LOW_HEALTH) critsWhileLow++;
+    }
+
+    boolean lowHealth() {
+        return health < LOW_HEALTH;
     }
 
     void struckBy(UUID attacker, long tick) {
@@ -107,7 +150,8 @@ public final class Telemetry {
         pingMax = Math.max(pingMax, ms);
     }
 
-    void died(DeathCause cause, DamageBucket blow) {
+    void died(DeathCause cause, DamageBucket blow, long tick) {
+        reactions.died(cause == DeathCause.FALL, tick);
         deathCause = cause;
         killingBlow = blow;
         if (!Double.isNaN(health)) health(0, false); // the defeat that follows commits it
@@ -148,6 +192,7 @@ public final class Telemetry {
         pendingUnattributed = 0;
         self += pendingSelf;
         pendingSelf = 0;
+        reactions.commit();
     }
 
     /** Folds in the same player of a session being merged into this one. */
@@ -187,6 +232,17 @@ public final class Telemetry {
         glideTick = Math.max(glideTick, o.glideTick);
         crystalsPlaced += o.crystalsPlaced;
         anchorsCharged += o.anchorsCharged;
+        meleeHitsWhileLow += o.meleeHitsWhileLow;
+        critsWhileLow += o.critsWhileLow;
+        lowChargeSum += o.lowChargeSum;
+        lowCharges += o.lowCharges;
+        highChargeSum += o.highChargeSum;
+        highCharges += o.highCharges;
+        if (o.meleeTick > meleeTick) {
+            meleeTick = o.meleeTick;
+            meleeWhileLow = o.meleeWhileLow;
+        }
+        reactions.absorb(o.reactions);
     }
 
     public void writeTo(FightRecord.Participant r, long startTick) {
@@ -213,10 +269,15 @@ public final class Telemetry {
             if (!Double.isNaN(endHealth)) r.endHpFraction = round(endHealth, 3);
             r.ticksBelow30pct = lowTicks;
             r.damageDealtBelow30pct = round(dealtWhileLow, 2);
+            r.meleeHitsBelow30pct = meleeHitsWhileLow;
+            r.critsBelow30pct = critsWhileLow;
+            if (lowCharges > 0) r.avgAttackChargeBelow30pct = round(lowChargeSum / lowCharges, 3);
+            if (highCharges > 0) r.avgAttackChargeAbove30pct = round(highChargeSum / highCharges, 3);
         }
         r.glideTicks = glideTicks;
         r.crystalsPlaced = crystalsPlaced;
         r.anchorsCharged = anchorsCharged;
+        reactions.writeTo(r);
     }
 
     /** The lower of two, ignoring NaN. */
@@ -236,7 +297,7 @@ public final class Telemetry {
         return (int) Math.round(median * TICK_MS);
     }
 
-    private static double round(double v, int digits) {
+    static double round(double v, int digits) {
         double scale = Math.pow(10, digits);
         return Math.round(v * scale) / scale;
     }

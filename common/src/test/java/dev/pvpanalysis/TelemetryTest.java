@@ -368,7 +368,7 @@ class TelemetryTest {
             assertTrue(!text.contains("\"name\""), "a name is left");
             List<String> lines = Files.readAllLines(export.file());
             JsonObject m = JsonParser.parseString(lines.get(0)).getAsJsonObject();
-            assertEquals(3, m.get("dataset_version").getAsInt());
+            assertEquals(4, m.get("dataset_version").getAsInt());
             JsonObject fight = JsonParser.parseString(lines.get(1)).getAsJsonObject();
             assertEquals(m.get("balance_config_hash"), fight.get("balance_config_hash"));
             for (String key : List.of("schema_version", "mod_version", "end_reason")) assertTrue(fight.has(key), key);

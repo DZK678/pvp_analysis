@@ -13,13 +13,14 @@ import java.util.UUID;
  * @param spearRaised the spear was held up in use (a charge), not jabbed or swung
  * @param distance     attacker's eyes to the victim's hitbox, blocks
  * @param closingSpeed how fast the two were approaching each other, blocks per second (negative: moving apart)
+ * @param victimConsuming the victim was eating or drinking when hit
  */
 public record Hit(UUID attacker, UUID victim, double amount, DamageKind kind, ItemInfo weapon,
                   double fallDistance, int armorWear, double attackCharge, boolean sprint, boolean spear,
-                  boolean spearRaised, double distance, double closingSpeed) {
+                  boolean spearRaised, double distance, double closingSpeed, boolean victimConsuming) {
     /** A hit without swing or movement details. */
     public Hit(UUID attacker, UUID victim, double amount, DamageKind kind, ItemInfo weapon,
                double fallDistance, int armorWear) {
-        this(attacker, victim, amount, kind, weapon, fallDistance, armorWear, Double.NaN, false, false, false, 0, 0);
+        this(attacker, victim, amount, kind, weapon, fallDistance, armorWear, Double.NaN, false, false, false, 0, 0, false);
     }
 }
