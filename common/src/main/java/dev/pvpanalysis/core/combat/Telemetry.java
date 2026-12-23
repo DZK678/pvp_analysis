@@ -75,6 +75,7 @@ public final class Telemetry {
     private boolean meleeWhileLow;
 
     final Reactions reactions = new Reactions();
+    final Precision precision = new Precision();
 
     void start(PlayerSnapshot snapshot, long tick) {
         startLoadout = snapshot.loadout();
@@ -119,6 +120,7 @@ public final class Telemetry {
 
     void crit(long tick) {
         if (tick == meleeTick ? meleeWhileLow : health < LOW_HEALTH) critsWhileLow++;
+        precision.crit(tick);
     }
 
     boolean lowHealth() {
@@ -152,6 +154,7 @@ public final class Telemetry {
 
     void died(DeathCause cause, DamageBucket blow, long tick) {
         reactions.died(cause == DeathCause.FALL, tick);
+        precision.clear();
         deathCause = cause;
         killingBlow = blow;
         if (!Double.isNaN(health)) health(0, false); // the defeat that follows commits it
@@ -193,6 +196,13 @@ public final class Telemetry {
         self += pendingSelf;
         pendingSelf = 0;
         reactions.commit();
+        precision.commit();
+    }
+
+    /** The player has quit or the combat tag has ended: drops everything that is running, without counting it. */
+    void clear() {
+        reactions.clear();
+        precision.clear();
     }
 
     /** Folds in the same player of a session being merged into this one. */
@@ -243,6 +253,7 @@ public final class Telemetry {
             meleeWhileLow = o.meleeWhileLow;
         }
         reactions.absorb(o.reactions);
+        precision.absorb(o.precision);
     }
 
     public void writeTo(FightRecord.Participant r, long startTick) {
@@ -278,6 +289,7 @@ public final class Telemetry {
         r.crystalsPlaced = crystalsPlaced;
         r.anchorsCharged = anchorsCharged;
         reactions.writeTo(r);
+        precision.writeTo(r);
     }
 
     /** The lower of two, ignoring NaN. */

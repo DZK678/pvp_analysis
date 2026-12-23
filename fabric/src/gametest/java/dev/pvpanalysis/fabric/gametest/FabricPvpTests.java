@@ -106,6 +106,11 @@ public final class FabricPvpTests implements FabricGameTest {
         PvpScenarios.telemetry(h);
     }
 
+    @GameTest(template = "pvp_analysis:arena", batch = "precision", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void precision(GameTestHelper h) {
+        PvpScenarios.precision(h);
+    }
+
     @GameTest(template = "pvp_analysis:arena", batch = "opGear", timeoutTicks = PvpScenarios.TIMEOUT)
     public void opGear(GameTestHelper h) {
         PvpScenarios.opGear(h);

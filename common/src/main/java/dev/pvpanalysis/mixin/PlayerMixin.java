@@ -29,7 +29,7 @@ abstract class PlayerMixin {
     @Inject(method = "attack", at = @At("HEAD"))
     private void pvpAnalysis$swing(Entity target, CallbackInfo ci) {
         if ((Object) this instanceof ServerPlayer self) {
-            CombatHooks.swingStarted(self, self.getAttackStrengthScale(0.5F), self.isSprinting());
+            CombatHooks.swingStarted(self, target, self.getAttackStrengthScale(0.5F), self.isSprinting());
         }
     }
 

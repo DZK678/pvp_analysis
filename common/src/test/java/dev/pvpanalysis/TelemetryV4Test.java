@@ -829,7 +829,7 @@ class TelemetryV4Test {
             var export = storage.exportDataset(metadata, scripted.millis).join();
             List<String> lines = Files.readAllLines(export.file());
             assertEquals(4, lines.size());
-            assertEquals(4, JsonParser.parseString(lines.get(0)).getAsJsonObject().get("dataset_version").getAsInt());
+            assertEquals(5, JsonParser.parseString(lines.get(0)).getAsJsonObject().get("dataset_version").getAsInt());
             for (String line : lines.subList(1, 3)) {
                 assertEquals(Set.of("uuid", "outcome", "damage_dealt"), JsonParser.parseString(line).getAsJsonObject()
                         .getAsJsonArray("participants").get(0).getAsJsonObject().keySet());
