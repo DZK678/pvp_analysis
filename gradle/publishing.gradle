@@ -1,0 +1,67 @@
+// Applied by both loader projects, after the mod-publish-plugin. Versions, IDs and the changelog come from
+// gradle.properties and CHANGELOG.md (gradle/release.gradle).
+
+def loader = project.name
+def loaderTitle = [fabric: 'Fabric', neoforge: 'NeoForge'][loader]
+// The production jar, never the dev or sources one
+def productionJar = tasks.named(loader == 'fabric' ? 'remapJar' : 'jar')
+// Set by the release workflow to upload the very files that passed the tests
+def releaseJarsDir = providers.gradleProperty('release_jars_dir')
+
+publishMods {
+    // The plugin uploads by default. Set first: every publish task reads it when it is created
+    dryRun = providers.gradleProperty('publish_release').getOrNull() != 'true'
+
+    if (releaseJarsDir.isPresent()) {
+        // A plain path without a producing task, so nothing is rebuilt
+        file = providers.provider {
+            rootProject.layout.projectDirectory.dir(releaseJarsDir.get()).file(productionJar.get().archiveFileName.get())
+        }
+    } else {
+        file = productionJar.flatMap { it.archiveFile }
+    }
+    type = STABLE
+    version = "${mod_version}+${loader}"
+    displayName = "${mod_name} ${mod_version} (${loaderTitle})"
+    modLoaders.add(loader)
+    changelog = providers.provider { rootProject.ext.changelogSection().body }
+    // One attempt. The plugin would otherwise repeat an upload whose response was lost, and neither platform
+    // reliably rejects the second copy
+    maxRetries = 1
+
+    // Calling modrinth { } or curseforge { } registers the platform, so everything about it stays inside its
+    // condition. An empty project ID stays unset in a real run, which makes Gradle fail before any request
+    def platforms = rootProject.ext.publishPlatforms()
+
+    if ('modrinth' in platforms) {
+        modrinth {
+            def id = rootProject.ext.publishProjectId('modrinth')
+            if (id || dryRun.get()) {
+                projectId = id ?: 'dry-run'
+            }
+            accessToken = providers.environmentVariable('MODRINTH_TOKEN')
+            minecraftVersions.add(minecraft_version)
+            environment = SERVER_ONLY_CLIENT_OPTIONAL
+            if (loader == 'fabric') {
+                requires 'fabric-api'
+            }
+        }
+    }
+
+    if ('curseforge' in platforms) {
+        curseforge {
+            def id = rootProject.ext.publishProjectId('curseforge')
+            if (id || dryRun.get()) {
+                projectId = id ?: 'dry-run'
+            }
+            accessToken = providers.environmentVariable('CURSEFORGE_TOKEN')
+            minecraftVersions.add(minecraft_version)
+            client = true
+            server = true
+            javaVersions.add(JavaVersion.VERSION_21)
+            if (loader == 'fabric') {
+                requires 'fabric-api'
+            }
+        }
+    }
+}

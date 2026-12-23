@@ -10,8 +10,8 @@ displayName = "${mod_name}"
 authors = "${mod_authors}"
 displayURL = "${mod_url}"
 description = '''${mod_description}'''
-# The client part is optional: a client may join with or without the mod, and a modded client may join any server
-displayTest = "IGNORE_ALL_VERSION"
+logoFile = "assets/${mod_id}/icon.png"
+logoBlur = false
 
 [[mixins]]
 config = "pvp_analysis.mixins.json"

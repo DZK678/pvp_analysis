@@ -1,7 +1,12 @@
 plugins {
+    // For 'clean' of the root build/, where releaseNotes writes
+    id 'base'
     id 'fabric-loom' version '1.14.10' apply false
     id 'net.neoforged.moddev' version '2.0.150' apply false
+    id 'me.modmuss50.mod-publish-plugin' version '2.2.1' apply false
 }
+
+apply from: 'gradle/release.gradle'
 
 subprojects {
     apply plugin: 'java'

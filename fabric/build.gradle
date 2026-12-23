@@ -1,6 +1,9 @@
 plugins {
     id 'fabric-loom'
+    id 'me.modmuss50.mod-publish-plugin'
 }
+
+apply from: rootProject.file('gradle/publishing.gradle')
 
 // Common code is compiled into the mod jar
 sourceSets.main {

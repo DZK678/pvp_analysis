@@ -11,6 +11,7 @@
     "issues": "${mod_url}/issues"
   },
   "license": "MIT",
+  "icon": "assets/${mod_id}/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["dev.pvpanalysis.fabric.PvpAnalysisFabric"],
