@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  */
 public final class DatasetExporter {
     /** Raised when the layout of the file changes. */
-    private static final int DATASET_VERSION = 3;
+    private static final int DATASET_VERSION = 4;
     /** Elo goes out rounded to this step: an exact value is as good as a fingerprint against a leaderboard. */
     static final int ELO_STEP = 10;
     private static final List<String> ELO_FIELDS = List.of("elo_before", "elo_after");

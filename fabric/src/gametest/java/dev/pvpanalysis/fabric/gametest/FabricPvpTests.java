@@ -7,6 +7,11 @@ import net.minecraft.gametest.framework.GameTestHelper;
 
 public final class FabricPvpTests implements FabricGameTest {
     @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public void exposure(GameTestHelper h) {
+        PvpScenarios.exposure(h);
+    }
+
+    @GameTest(template = "pvp_analysis:arena", timeoutTicks = PvpScenarios.TIMEOUT)
     public void duel(GameTestHelper h) {
         PvpScenarios.duel(h);
     }

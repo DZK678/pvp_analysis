@@ -43,6 +43,7 @@ import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.network.protocol.game.ServerboundSwingPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.monster.Zombie;
@@ -1364,7 +1365,7 @@ public final class PvpScenarios {
             equal(h, "metadata and fights", Integer.parseInt(m.group(1)) + 1, lines.size());
             JsonObject metadata = JsonParser.parseString(lines.get(0)).getAsJsonObject();
             equal(h, "loader", loader, metadata.get("loader").getAsString());
-            equal(h, "dataset version", 3, metadata.get("dataset_version").getAsInt());
+            equal(h, "dataset version", 4, metadata.get("dataset_version").getAsInt());
             equal(h, "minecraft", "1.21.1", metadata.get("minecraft_version").getAsString());
             h.assertTrue(metadata.get("mod_version").getAsString().matches("\\d.*"), "mod version: " + metadata);
             String text = String.join("\n", lines);
@@ -1474,6 +1475,131 @@ public final class PvpScenarios {
             quit(b);
             h.succeed();
         });
+    }
+
+    /**
+     * The diagnostics of record layout 3 from real players: a disabled shield, eating, water and a missed mace smash,
+     * whose swing only the packet listener sees. Fall damage of an ender pearl is not the fall's.
+     */
+    public static void exposure(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.NETHERITE_AXE));
+        a.getInventory().setItem(1, new ItemStack(Items.MACE));
+        b.getInventory().setItem(0, new ItemStack(Items.GOLDEN_APPLE, 3));
+        b.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        b.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 1000, 2));
+        float[] fall = {0};
+
+        h.runAtTickTime(READY, () -> {
+            face(a, b);
+            face(b, a);
+            select(a, 0);
+            select(b, 0); // not AFK
+            b.startUsingItem(InteractionHand.OFF_HAND);
+        });
+        h.runAtTickTime(READY + 10, () -> {
+            h.assertTrue(b.isBlocking(), "b should be blocking");
+            a.attack(b);
+            h.assertTrue(b.getCooldowns().isOnCooldown(Items.SHIELD), "axe should disable the shield");
+            b.stopUsingItem();
+        });
+        h.runAtTickTime(READY + 12, () -> {
+            exchange(a, b);
+            b.startUsingItem(InteractionHand.MAIN_HAND);
+        });
+        h.runAtTickTime(READY + 22, () -> {
+            h.assertTrue(b.isUsingItem(), "b should be eating");
+            b.invulnerableTime = 0;
+            a.attack(b);
+        });
+        h.runAtTickTime(READY + 24, () -> {
+            select(b, 1); // gives the apple up
+            h.assertFalse(b.isUsingItem(), "the slot switch should stop eating");
+        });
+        h.runAtTickTime(READY + 28, () -> {
+            select(b, 0);
+            b.startUsingItem(InteractionHand.MAIN_HAND);
+        });
+        h.runAtTickTime(READY + 40, () -> {
+            b.invulnerableTime = 0;
+            a.attack(b);
+        });
+        h.runAtTickTime(READY + 68, () -> {
+            equal(h, "one apple eaten", 2, b.getInventory().getItem(0).getCount());
+            h.setBlock(new BlockPos(3, 2, 4), Blocks.WATER);
+        });
+        h.runAtTickTime(READY + 72, () -> {
+            h.assertTrue(a.isInWater(), "a should be in water");
+            h.setBlock(new BlockPos(3, 2, 4), Blocks.AIR);
+        });
+        h.runAtTickTime(READY + 80, () -> {
+            h.assertFalse(a.isInWater(), "a should be dry again");
+            select(a, 1);
+            face(a, b);
+            a.setHealth(a.getMaxHealth());
+            a.setOnGround(false);
+            a.fallDistance = 12;
+            a.connection.handleAnimate(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+            pearl(h, a); // while the swing is still open
+            a.fallDistance = 12;
+            a.invulnerableTime = 0;
+            float before = a.getHealth();
+            a.connection.handleMovePlayer(
+                    new ServerboundMovePlayerPacket.Pos(a.getX(), a.getY(), a.getZ(), true));
+            fall[0] = before - a.getHealth();
+            h.assertTrue(fall[0] > 0, "the fall should hurt a");
+        });
+        h.runAtTickTime(READY + 83, () -> pearl(h, a)); // during the recovery
+        h.runAtTickTime(READY + 86, () -> {
+            heal(a); // the pearls and the fall have left little health
+            a.invulnerableTime = 0;
+            b.attack(a);
+            h.assertTrue(a.isAlive(), "a should survive the punishing hit");
+        });
+        h.runAtTickTime(READY + 90, () -> fallOutOfWorld(b));
+        h.runAtTickTime(READY + 93, () -> {
+            FightRecord.Participant pa = lastFight(b).participant(a.getUUID());
+            FightRecord.Participant pb = lastFight(b).participant(b.getUUID());
+
+            equal(h, "a wins", Outcome.WIN, pa.outcome);
+            equal(h, "disables", 1, pb.shieldDisablesTaken);
+            h.assertTrue(pb.damageTakenShieldDisabled > 0, "disabled: " + pb.damageTakenShieldDisabled);
+            equal(h, "finished", 1, pb.consumesFinished);
+            equal(h, "interrupted", 1, pb.consumesInterrupted);
+            h.assertTrue(pb.damageTakenConsuming > 0, "eating: " + pb.damageTakenConsuming);
+            equal(h, "windows", Map.of("shield_disabled", 1, "consuming", 2, "mace_miss", 0), pa.opponentWindows);
+            equal(h, "converted", Map.of("shield_disabled", 1, "consuming", 2, "mace_miss", 0),
+                    pa.opponentWindowsConverted);
+
+            h.assertTrue(pa.waterTicks > 0, "water: " + pa.waterTicks);
+            equal(h, "dry", 0, pb.waterTicks);
+            equal(h, "misses", 1, pa.maceMisses);
+            equal(h, "smashes", 0, pa.maceSmashes);
+            equal(h, "punished", 1, pa.maceMissesPunished);
+            equal(h, "only the real fall", Math.round(fall[0] * 100) / 100.0, pa.maceMissFallDamage);
+            h.assertTrue(pa.maceMissDamageTaken > 0, "after the miss: " + pa.maceMissDamageTaken);
+            equal(h, "miss window", 1, pb.opponentWindows.get("mace_miss"));
+            equal(h, "miss used", 1, pb.opponentWindowsConverted.get("mace_miss"));
+            equal(h, "no totem", null, pb.totemlessThreatTicks);
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
+    /** An ender pearl thrown at the floor beside the player lands within this call and teleports them. */
+    private static void pearl(GameTestHelper h, ServerPlayer p) {
+        ThrownEnderpearl pearl = new ThrownEnderpearl(p.level(), p);
+        pearl.setPos(p.getX(), p.getY() + 0.6, p.getZ() - 1.5);
+        pearl.setDeltaMovement(0, -1, 0);
+        p.level().addFreshEntity(pearl);
+        p.invulnerableTime = 0;
+        float before = p.getHealth();
+        pearl.tick();
+        h.assertTrue(p.getHealth() < before, "the pearl should have landed and hurt");
+        p.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(
+                lastSent(p, ClientboundPlayerPositionPacket.class).getId()));
     }
 
     private static void useOn(ServerPlayer p, BlockPos pos) {

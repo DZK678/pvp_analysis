@@ -105,6 +105,11 @@ public final class NeoForgePvpTests {
         PvpScenarios.telemetry(h);
     }
 
+    @GameTest(template = "arena", timeoutTicks = PvpScenarios.TIMEOUT)
+    public static void exposure(GameTestHelper h) {
+        PvpScenarios.exposure(h);
+    }
+
     @GameTest(template = "arena", batch = "opGear", timeoutTicks = PvpScenarios.TIMEOUT)
     public static void opGear(GameTestHelper h) {
         PvpScenarios.opGear(h);

@@ -14,6 +14,7 @@ import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.Meal;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
+import dev.pvpanalysis.core.model.Vulnerability;
 import dev.pvpanalysis.core.model.WeaponKind;
 import dev.pvpanalysis.core.technique.Technique;
 import dev.pvpanalysis.core.technique.TechniqueDetector;
@@ -152,7 +153,9 @@ public final class CombatSessionManager {
         a.hitsDealt++;
         v.hitsTaken++;
         v.combo = 0;
-        a.telemetry.dealt(v.uuid, hit.amount(), DamageBucket.of(hit.kind(), hit.weapon(), hit.spear()), now);
+        boolean melee = hit.kind() == DamageKind.MELEE;
+        a.telemetry.dealt(v.uuid, hit.amount(), DamageBucket.of(hit.kind(), hit.weapon(), hit.spear()), melee,
+                hit.attackCharge(), now);
         v.telemetry.struckBy(a.uuid, now);
 
         boolean maceSmash = detector.isSmash(hit.weapon().weaponKind(), hit.fallDistance());
@@ -201,6 +204,9 @@ public final class CombatSessionManager {
         // A shield break right before the first damage happened outside the session: credit it now
         if (created && detector.recentlyDisabledShield(a.uuid, v.uuid, now)) a.shieldsDisabled++;
         if (created) creditOpeners(session, a.uuid, v.uuid);
+        // After the openers: the first hit already sees a shield broken before the fight
+        a.telemetry.reactions.hit(v.uuid, melee && !hit.spear() && maceSmash, now);
+        v.telemetry.reactions.struck(hit.amount(), melee, hit.victimConsuming(), now);
         a.addTechniques(detector.onHit(hit, now));
 
         if (created) onStart.accept(session);
@@ -210,6 +216,7 @@ public final class CombatSessionManager {
         ParticipantState a = inSessionWith(attacker, victim);
         if (a == null) return;
         a.crits++;
+        a.telemetry.crit(now);
         if (detector.inPunishWindow(attacker, victim, now)) a.punishCrits++;
         a.addTechniques(detector.onCrit(attacker, victim, now));
     }
@@ -233,7 +240,10 @@ public final class CombatSessionManager {
         if (disabled) detector.onShieldDisabled(attacker, victim, now, weapon);
         boolean parry = !disabled && ticksUsingShield >= 0 && detector.isParry(ticksUsingShield);
         boolean maceBlock = !disabled && detector.isSmash(weapon, attackerFall);
+        long at = now;
         Consumer<ParticipantState> block = d -> {
+            if (disabled) d.telemetry.reactions.shieldDisabled(at);
+            d.telemetry.reactions.blocked();
             d.shieldBlocks++;
             if (parry) {
                 d.shieldParries++;
@@ -244,7 +254,10 @@ public final class CombatSessionManager {
         ParticipantState a = inSessionWith(attacker, victim);
         if (a == null) {
             openers.add(new Opener(victim, attacker, now, block));
-            openers.add(new Opener(attacker, victim, now, s -> s.hitsBlocked++));
+            openers.add(new Opener(attacker, victim, now, s -> {
+                s.hitsBlocked++;
+                if (disabled) openShieldWindow(s, victim, at);
+            }));
             return;
         }
         ParticipantState v = tagged.get(attacker).participants.get(victim);
@@ -253,8 +266,18 @@ public final class CombatSessionManager {
         v.notAfk = true;
         a.combo = 0;
         a.hitsBlocked++;
-        if (disabled) a.shieldsDisabled++;
+        if (disabled) {
+            a.shieldsDisabled++;
+            openShieldWindow(a, victim, now);
+        }
+        if (detector.isSmash(weapon, attackerFall)) a.telemetry.reactions.contact(now);
         block.accept(v);
+    }
+
+    /** For the breaker only, not for their teammates. */
+    private static void openShieldWindow(ParticipantState breaker, UUID victim, long tick) {
+        breaker.telemetry.reactions.open(Vulnerability.SHIELD_DISABLED, victim,
+                tick + Reactions.SHIELD_DISABLED_TICKS, true);
     }
 
     private void creditOpeners(CombatSession session, UUID a, UUID b) {
@@ -317,6 +340,122 @@ public final class CombatSessionManager {
      */
     public void onEnvironmentDamage(UUID player, double amount, boolean self) {
         if (isInCombat(player) && amount > 0) active(player).telemetry.environment(amount, self, atAction(player));
+    }
+
+    /**
+     * What the player is eating or drinking; called every tick of a fight.
+     *
+     * @param ticks how long the use has lasted; negative when the player is not eating or drinking
+     * @return true once per use, when {@link #onConsumingSeen} should say who is near enough to use it
+     */
+    public boolean onConsuming(UUID player, int ticks) {
+        if (!isInCombat(player)) return false;
+        ParticipantState p = active(player);
+        Reactions r = p.telemetry.reactions;
+        if (r.useEnded(ticks)) endUse(p, false);
+        return ticks >= 0 && r.using(ticks, atAction(player));
+    }
+
+    /** @param near the active opponents close enough to punish the use that has just been reported */
+    public void onConsumingSeen(UUID player, Set<UUID> near) {
+        if (!isInCombat(player)) return;
+        CombatSession s = tagged.get(player);
+        boolean inFight = s.participants.get(player).telemetry.reactions.useInFight();
+        for (UUID id : near) {
+            ParticipantState o = s.participants.get(id);
+            // The window closes with the use, not after a time
+            if (o != null) o.telemetry.reactions.open(Vulnerability.CONSUMING, player, Long.MAX_VALUE, inFight);
+        }
+    }
+
+    /** The food or drink was finished; ignored when no use of one is tracked. */
+    public void onConsumeFinished(UUID player) {
+        if (!isInCombat(player)) return;
+        ParticipantState p = active(player);
+        if (p.telemetry.reactions.isUsing()) endUse(p, true);
+    }
+
+    private void endUse(ParticipantState p, boolean finished) {
+        p.telemetry.reactions.endUse(finished);
+        for (ParticipantState o : tagged.get(p.uuid).participants.values()) {
+            o.telemetry.reactions.close(Vulnerability.CONSUMING, p.uuid);
+        }
+    }
+
+    /** Called every tick of a fight while the player is in water. */
+    public void onWater(UUID player) {
+        if (isInCombat(player)) active(player).telemetry.reactions.water(atAction(player));
+    }
+
+    /**
+     * Called every tick of a fight, after {@link #onVitals}.
+     *
+     * @return true when the player is under threat with no totem in either hand, so {@link #onTotemless} wants to
+     * know about a spare one
+     */
+    public boolean onTotemCheck(UUID player, boolean inHand) {
+        if (!isInCombat(player)) return false;
+        Telemetry t = active(player).telemetry;
+        return t.reactions.totemCheck(inHand, t.lowHealth(), now);
+    }
+
+    /** @param spare there is a totem in the inventory */
+    public void onTotemless(UUID player, boolean spare) {
+        if (isInCombat(player)) active(player).telemetry.reactions.totemless(spare, atAction(player));
+    }
+
+    /**
+     * A main hand swing with a mace. Neither this nor {@link #onMaceSwing} counts as activity: they must not touch
+     * the AFK check.
+     *
+     * @return true when this swing could turn out to be a missed smash, so it is worth looking for opponents
+     */
+    public boolean wantsMaceSwing(UUID player, double fallDistance) {
+        return isInCombat(player) && detector.isSmash(WeaponKind.MACE, fallDistance)
+                && active(player).telemetry.reactions.canSwing(now);
+    }
+
+    /** @param near the active opponents close enough to have been the target */
+    public void onMaceSwing(UUID player, Set<UUID> near) {
+        if (isInCombat(player)) active(player).telemetry.reactions.swing(near, now);
+    }
+
+    /**
+     * Called every tick of a fight.
+     *
+     * @param landed the player stands on the ground or is in water
+     */
+    public void onFalling(UUID player, boolean landed) {
+        if (!isInCombat(player)) return;
+        boolean atAction = atAction(player);
+        Set<UUID> opponents = active(player).telemetry.reactions.falling(landed, now, atAction);
+        if (opponents == null) return;
+        CombatSession s = tagged.get(player);
+        for (UUID id : opponents) {
+            ParticipantState o = s.participants.get(id);
+            if (o != null && o.status == ParticipantState.Status.ACTIVE) {
+                o.telemetry.reactions.open(Vulnerability.MACE_MISS, player, now + Reactions.MACE_RECOVERY_TICKS, atAction);
+            }
+        }
+    }
+
+    /** Damage of a real fall, which {@link #onEnvironmentDamage} is told about as well. */
+    public void onFallDamage(UUID player, double amount) {
+        if (isInCombat(player) && amount > 0) {
+            active(player).telemetry.reactions.fallDamage(amount, now, atAction(player));
+        }
+    }
+
+    /** Death, quit or the end of the tag: nothing can be used against this player any more. */
+    private void forgetWindowsOn(UUID player) {
+        for (CombatSession s : sessions) {
+            for (ParticipantState p : s.participants.values()) p.telemetry.reactions.forget(player);
+        }
+    }
+
+    private void dropRunning(ParticipantState p) {
+        p.telemetry.reactions.clear();
+        forgetWindowsOn(p.uuid);
     }
 
     public void onCrystalPlaced(UUID player) {
@@ -487,6 +626,7 @@ public final class CombatSessionManager {
         if (s == null) return;
         ParticipantState p = s.participants.get(player);
         p.totemsPopped++;
+        p.telemetry.reactions.popped(now);
         // Popping again proves that the spare was taken in hand, even if it happened between two polls
         onTotemEquipped(player);
         p.totemPopTick = canRetotem ? now : ParticipantState.NO_POP;
@@ -515,7 +655,8 @@ public final class CombatSessionManager {
         if (p.totemPopTick != ParticipantState.NO_POP
                 && now - p.totemPopTick <= config.get().techniques.retotemFailTicks) p.failedRetotems++;
         p.totemPopTick = ParticipantState.NO_POP;
-        p.telemetry.died(cause, blow);
+        p.telemetry.died(cause, blow, now);
+        forgetWindowsOn(player);
         defeat(player, directAttacker, false, lostItems);
         tagged.get(player).touch(now, clock.getAsLong());
         tagged.remove(player);
@@ -526,6 +667,8 @@ public final class CombatSessionManager {
      * for combatLogGraceSeconds.
      */
     public void onQuit(UUID player, DisconnectReason reason) {
+        ParticipantState quitting = active(player);
+        if (quitting != null) dropRunning(quitting);
         if (isInCombat(player)) {
             CombatSession s = tagged.get(player);
             ParticipantState p = s.participants.get(player);
@@ -628,6 +771,7 @@ public final class CombatSessionManager {
                     ended(s, EndReason.TIMEOUT);
                     p.status = ParticipantState.Status.LEFT;
                     tagged.remove(p.uuid);
+                    dropRunning(p); // no longer polled, so nothing would ever end it
                 }
                 if (p.status == ParticipantState.Status.DISCONNECTED) checkReturn(s, p);
             }

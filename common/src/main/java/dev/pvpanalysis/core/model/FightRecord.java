@@ -11,7 +11,7 @@ import java.util.UUID;
 /** One finished fight: a line of fights_history.jsonl and the webhook payload. Serialised in snake_case. */
 public final class FightRecord {
     /** Raised when the fields of a record change; records without the field are version 1. */
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
 
     public UUID fightId;
     /** When the fight was closed, epoch millis. Never decreases down the history file. */
@@ -170,6 +170,35 @@ public final class FightRecord {
         public Integer pearlsUsed;
         public Integer crystalsPlaced;
         public Integer anchorsCharged;
+
+        // Schema version 3, also diagnostics only: behaviour while exposed. Filled by Telemetry, read by nothing
+        public Integer shieldDisablesTaken;
+        public Double damageTakenShieldDisabled;
+        @SerializedName("melee_hits_below_30pct")
+        public Integer meleeHitsBelow30pct;
+        @SerializedName("crits_below_30pct")
+        public Integer critsBelow30pct;
+        @SerializedName("avg_attack_charge_below_30pct")
+        public Double avgAttackChargeBelow30pct;
+        @SerializedName("avg_attack_charge_above_30pct")
+        public Double avgAttackChargeAbove30pct;
+        public Integer consumesFinished;
+        public Integer consumesInterrupted;
+        public Double damageTakenConsuming;
+        public Integer maxComboTaken;
+        public Integer combosTaken;
+        public Integer comboTakenAvgMs;
+        public Integer waterTicks;
+        public Integer totemlessThreatTicks;
+        public Integer totemlessThreatTicksWithSpare;
+        public Integer maceSmashes;
+        public Integer maceMisses;
+        public Integer maceMissesPunished;
+        public Double maceMissFallDamage;
+        public Double maceMissDamageTaken;
+        /** Keyed by {@link Vulnerability}. */
+        public Map<String, Integer> opponentWindows;
+        public Map<String, Integer> opponentWindowsConverted;
     }
 
     public static final class LostItem {
