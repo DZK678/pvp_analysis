@@ -25,7 +25,8 @@ public record SparReport(Msg header, List<FightBreakdown.Line> lines, List<Msg> 
         profile.skill = p.fightScore;
         profile.validFights = c.minFightsForTier;
         profile.samples.add(sample);
-        PlayerReview review = PlayerReviewAnalyzer.analyze(profile, c);
+        // A spar is one fight, so it is judged like a tab of its kit; no kit is judged like Overall
+        PlayerReview review = PlayerReviewAnalyzer.analyze(profile, sample.kit, null, c);
 
         List<FightBreakdown.Line> lines = new ArrayList<>();
         lines.add(new FightBreakdown.Line(Texts.RESULT.of(), FightBreakdown.result(p)));

@@ -1,6 +1,7 @@
 package dev.pvpanalysis.core.review;
 
 import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
@@ -31,7 +32,19 @@ public final class PlayerReviewAnalyzer {
     private record Measured(ReviewMetric metric, double value, double score) {
     }
 
+    /** The overall review. */
     public static PlayerReview analyze(PlayerProfile profile, PvpConfig c) {
+        return analyze(profile, null, null, c);
+    }
+
+    /**
+     * The review of one tab.
+     *
+     * @param profile     for a kit, its projection (see {@code KitStats.project})
+     * @param kit         only the metrics of this tab are judged; null for Overall
+     * @param overallTier the player's tier over all fights, when {@code profile} is a projection; may be null
+     */
+    public static PlayerReview analyze(PlayerProfile profile, CombatKit kit, PvpTier overallTier, PvpConfig c) {
         PlayerReview r = new PlayerReview();
         r.skill = round(profile.skill);
         r.validFights = profile.validFights;
@@ -51,7 +64,9 @@ public final class PlayerReviewAnalyzer {
         List<Measured> measured = new ArrayList<>();
         for (ReviewMetric m : ReviewMetric.values()) {
             Double value = m.value(window, c);
-            if (value != null) measured.add(new Measured(m, value, m.score(value)));
+            if (value != null && KitView.shows(kit, m.key, true)) {
+                measured.add(new Measured(m, value, m.score(value)));
+            }
         }
         // Stable sorts keep enum order on ties, so the review is deterministic
         measured.stream().filter(m -> m.score >= targetScore)

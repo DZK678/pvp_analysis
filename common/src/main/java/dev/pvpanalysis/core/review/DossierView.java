@@ -1,6 +1,7 @@
 package dev.pvpanalysis.core.review;
 
 import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
@@ -78,7 +79,16 @@ public record DossierView(
     public record Insight(String key, Msg label, Msg value, Msg target, Msg gap) {
     }
 
+    /** The overall dossier. */
     public static DossierView of(PlayerProfile p, PlayerReview r, PvpConfig c) {
+        return of(p, r, c, null);
+    }
+
+    /**
+     * @param kit the tab's kit, which decides the rows and style tags; null for Overall. {@code p} and {@code r} are
+     *            then those of the kit
+     */
+    public static DossierView of(PlayerProfile p, PlayerReview r, PvpConfig c, CombatKit kit) {
         PvpTier base = r.provisionalTier != null ? r.provisionalTier : r.currentTier;
         double progress = 1;
         if (r.nextTier != null) {
@@ -91,7 +101,8 @@ public record DossierView(
                 r.nextTier == null ? null : r.nextTier.name(), r.targetTier.name(), round3(progress),
                 r.pointsToNextTier, round(p.skill), round(p.elo), round(p.peakElo),
                 p.validFights, p.wins, p.losses, p.draws, r.targetTier.threshold(c) / 1000.0,
-                p.style.tags().stream().map(Texts::styleTag).toList(), metrics(p, c),
+                KitView.tags(kit, p.style.tags()).stream().map(Texts::styleTag).toList(),
+                metrics(p, c).stream().filter(m -> KitView.shows(kit, m.key(), m.measured())).toList(),
                 r.strengths.stream().map(DossierView::insight).toList(),
                 r.weaknesses.stream().map(DossierView::insight).toList(),
                 List.copyOf(r.advice));
