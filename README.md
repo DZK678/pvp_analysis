@@ -27,10 +27,10 @@
 
 ## Installation
 
-Requires Java 21. Put the jar for your loader in `mods/` of the server, or of your own game for singleplayer and LAN worlds:
+Download the jar for your loader from [GitHub Releases](https://github.com/DZK678/pvp_analysis/releases); what changed in each version is in [CHANGELOG.md](CHANGELOG.md). Requires Java 21. Put the jar in `mods/` of the server, or of your own game for singleplayer and LAN worlds:
 
-- **Fabric:** `pvp_analysis-fabric-1.21.1-1.0.0.jar` and [Fabric API](https://modrinth.com/mod/fabric-api)
-- **NeoForge 21.1.x:** `pvp_analysis-neoforge-1.21.1-1.0.0.jar`
+- **Fabric:** `pvp_analysis-fabric-1.21.1-<version>.jar` and [Fabric API](https://modrinth.com/mod/fabric-api)
+- **NeoForge 21.1.x:** `pvp_analysis-neoforge-1.21.1-<version>.jar`
 
 **Clients (optional):** put the same jar in a client's `mods/` (plus Fabric API on Fabric) for the dossier screen, the hotkey and translated chat. Vanilla clients join as usual, use every command and get a chest menu from `/pvp menu`. A modded client can still join servers without the mod.
 

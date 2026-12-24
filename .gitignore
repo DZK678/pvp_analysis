@@ -8,3 +8,6 @@ run-client/
 bin/
 out/
 logs/
+.env
+# Jars for -Prelease_jars_dir
+release-jars/

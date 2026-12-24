@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Build and unit tests
+        id: build
+        run: ./gradlew clean build
+
+      - name: Fabric game tests
+        run: ./gradlew :fabric:runGameTest
+
+      - name: NeoForge game tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./gradlew :neoforge:runGameTest
+
+      # Uploads nothing: it only keeps the release scripts from rotting
+      - name: Publishing dry run
+        run: ./gradlew publishMods
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jars
+          path: |
+            fabric/build/libs/*.jar
+            neoforge/build/libs/*.jar
+            !**/*-sources.jar
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: reports
+          path: |
+            */build/reports/
+            */build/test-results/
+            */build/gametest/logs/
+            */build/gametest/crash-reports/
+          if-no-files-found: ignore

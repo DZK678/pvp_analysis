@@ -1,0 +1,144 @@
+// Applied by the root project. Holds the only parser of CHANGELOG.md and the release checks; nothing that build,
+// the game tests or a dry run depend on runs those checks.
+
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
+import javax.imageio.ImageIO
+
+// The section "## [<mod_version>]": whatever follows the version on the heading line, and the body without the
+// link references at the end of the file
+ext.changelogSection = {
+    def changelog = rootProject.file('CHANGELOG.md')
+    if (!changelog.isFile()) {
+        throw new GradleException('CHANGELOG.md is missing')
+    }
+    def heading = "## [${mod_version}]".toString()
+    def lines = changelog.readLines('UTF-8')
+    int start = lines.findIndexOf { it == heading || it.startsWith(heading + ' ') }
+    if (start < 0) {
+        throw new GradleException("CHANGELOG.md has no section ${heading}")
+    }
+    def body = lines.drop(start + 1).takeWhile { !it.startsWith('## ') }
+    while (body && (body.last().trim().isEmpty() || body.last() ==~ /\[[^\]]+\]:\s+\S+\s*/)) {
+        body = body.init()
+    }
+    def text = body.join('\n').trim()
+    if (text.isEmpty()) {
+        throw new GradleException("The CHANGELOG.md section ${heading} is empty")
+    }
+    [heading: lines[start].substring(heading.length()), body: text]
+}
+
+// Shared with gradle/publishing.gradle, so that the check and the upload read the same values
+ext.publishPlatforms = {
+    providers.gradleProperty('publish_platforms').getOrElse('').split(',').collect { it.trim() }.findAll { it }
+}
+ext.publishProjectId = { String platform ->
+    providers.gradleProperty("${platform}_project_id").getOrElse('').trim()
+}
+
+tasks.register('releaseNotes') {
+    group = 'publishing'
+    description = 'Writes the CHANGELOG.md section of mod_version to build/release-notes.md'
+    def notes = layout.buildDirectory.file('release-notes.md')
+    outputs.file(notes)
+    outputs.upToDateWhen { false }
+    doLast {
+        notes.get().asFile.setText(changelogSection().body + '\n', 'UTF-8')
+    }
+}
+
+tasks.register('checkRelease') {
+    group = 'verification'
+    description = 'Fails with everything that stands between this commit and a release'
+    doLast {
+        def problems = []
+
+        if (!(mod_version ==~ /\d+\.\d+\.\d+/)) {
+            problems << "mod_version must be X.Y.Z, got '${mod_version}'"
+        }
+
+        def tag = providers.gradleProperty('release_tag')
+        if (tag.isPresent() && tag.get() != "v${mod_version}".toString()) {
+            problems << "The tag must be v${mod_version}, got '${tag.get()}'"
+        }
+
+        try {
+            def heading = changelogSection().heading
+            def date = heading =~ /^\s*-\s*(\d{4}-\d{2}-\d{2})\s*$/
+            if (!date.matches()) {
+                problems << "The CHANGELOG.md heading of ${mod_version} needs a date (## [${mod_version}] - YYYY-MM-DD)"
+            } else {
+                try {
+                    LocalDate.parse(date.group(1))
+                } catch (DateTimeParseException ignored) {
+                    problems << "The CHANGELOG.md date of ${mod_version} does not exist: ${date.group(1)}"
+                }
+            }
+        } catch (GradleException e) {
+            problems << e.message
+        }
+
+        def forms = [
+                modrinth  : [id: /[0-9a-zA-Z]{8}/, form: '8 letters or digits', token: 'MODRINTH_TOKEN'],
+                curseforge: [id: /\d+/, form: 'a number', token: 'CURSEFORGE_TOKEN']
+        ]
+        def platforms = publishPlatforms()
+        platforms.findAll { !forms.containsKey(it) }.unique(false).each {
+            problems << "publish_platforms has an unknown platform: ${it}"
+        }
+        platforms.countBy { it }.findAll { it.value > 1 }.each {
+            problems << "publish_platforms lists ${it.key} more than once"
+        }
+        platforms.unique(false).findAll { forms.containsKey(it) }.each { platform ->
+            def rule = forms[platform]
+            def id = publishProjectId(platform)
+            if (!id) {
+                problems << "${platform}_project_id is not set in gradle.properties"
+            } else if (!(id ==~ rule.id)) {
+                problems << "${platform}_project_id must be ${rule.form}, got '${id}'"
+            }
+            // Only the name of the variable is ever printed
+            if (providers.environmentVariable(rule.token).getOrElse('').isBlank()) {
+                problems << "The environment variable ${rule.token} is not set"
+            }
+        }
+
+        def iconPath = "common/src/main/resources/assets/${mod_id}/icon.png"
+        def icon = rootProject.file(iconPath)
+        if (!icon.isFile()) {
+            problems << "The icon is missing: ${iconPath}"
+        } else {
+            if (icon.length() > 256 * 1024) {
+                problems << "The icon is ${icon.length()} bytes, the limit is 256 KiB: ${iconPath}"
+            }
+            def image = null
+            byte[] signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+            if (icon.withInputStream { it.readNBytes(8) } == signature) {
+                try {
+                    image = ImageIO.read(icon)
+                } catch (IOException ignored) {
+                    // reported below
+                }
+            }
+            if (image == null) {
+                problems << "The icon is not a readable PNG: ${iconPath}"
+            } else if (image.width != image.height || image.width < 128 || image.width > 512) {
+                problems << "The icon must be square, 128 to 512 pixels, got ${image.width}x${image.height}: ${iconPath}"
+            }
+        }
+
+        if (problems) {
+            if (providers.environmentVariable('GITHUB_ACTIONS').getOrNull() == 'true') {
+                problems.each { println "::error::${it}" }
+            }
+            throw new GradleException('Release check failed:\n' + problems.collect { "- ${it}" }.join('\n'))
+        }
+
+        // For the jobs of release.yml that publish
+        def output = providers.environmentVariable('GITHUB_OUTPUT').getOrNull()
+        if (output) {
+            new File(output).append("platforms=${platforms.join(',')}\n", 'UTF-8')
+        }
+    }
+}
