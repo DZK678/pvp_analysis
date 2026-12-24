@@ -6,7 +6,6 @@ import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.rating.KitStats;
 import dev.pvpanalysis.core.rating.StyleCalculator;
 import dev.pvpanalysis.core.review.KitDossiers;
-import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import dev.pvpanalysis.core.technique.Technique;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.core.text.Text;
@@ -72,14 +71,12 @@ class TranslationCatalogTest {
         }
     }
 
-    /** The review shows only the biggest weaknesses: the dossier screen has to say how many at most. */
     @Test
-    void weaknessHeaderNamesTheLimit() throws Exception {
-        String limit = String.valueOf(PlayerReviewAnalyzer.MAX_WEAKNESSES);
+    void weaknessHeaderNamesOnlyTheTargetTier() throws Exception {
         for (String name : List.of("en_us", "uk_ua")) {
             String header = lang(name).get("screen.pvp_analysis.dossier.weaknesses").getAsString();
-            assertTrue(header.contains(limit), name + ": " + header);
             assertEquals(1, args(header), "the target tier");
+            assertFalse(header.matches(".*\\d.*"), name + ": " + header);
         }
     }
 

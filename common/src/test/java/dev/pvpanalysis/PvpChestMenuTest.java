@@ -136,8 +136,11 @@ class PvpChestMenuTest {
 
         assertTrue(c.getItem(DossierChestLayout.STRENGTHS).is(Items.EMERALD));
         assertTrue(c.getItem(DossierChestLayout.WEAKNESSES).is(Items.REDSTONE));
+        // Skill 600 is HT4, so the tab is compared with LT3
+        assertEquals("Weaknesses (target LT3)", name(c.getItem(DossierChestLayout.WEAKNESSES)));
         ItemStack book = c.getItem(DossierChestLayout.RECOMMENDATIONS);
         assertTrue(book.is(Items.BOOK));
+        assertEquals("Tips", name(book));
         assertTrue(lore(book).get(0).startsWith("» "));
         assertTrue(lore(book).stream().allMatch(l -> l.length() <= 42), "lore is wrapped: " + lore(book));
         assertTrue(c.getItem(DossierChestLayout.CLOSE).is(Items.BARRIER));
