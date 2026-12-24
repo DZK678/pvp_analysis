@@ -49,6 +49,7 @@ class TranslationCatalogTest {
         out.addAll(Texts.TECHNIQUE_NAMES.values());
         out.addAll(Texts.KIT_NAMES.values());
         out.addAll(Texts.CONFIDENCE_NAMES.values());
+        out.addAll(Texts.KIT_HINTS.values());
         return out;
     }
 
@@ -115,6 +116,15 @@ class TranslationCatalogTest {
         assertEquals(List.of("Загалом", "Кристали", "Булава", "Спис", "SMP", "Сокира й щит", "Меч"),
                 tabs.stream().map(k -> uk.get(Texts.kit(k).key()).getAsString()).toList());
         assertEquals("future kit", Texts.kit("future_kit").english(), "a key of a newer version");
+    }
+
+    @Test
+    void everyKitHasAHint() {
+        assertEquals(Arrays.stream(CombatKit.values()).map(k -> k.key).toList(),
+                List.copyOf(Texts.KIT_HINTS.keySet()));
+        for (CombatKit kit : CombatKit.values()) {
+            assertEquals("kit_hint.pvp_analysis." + kit.key, Texts.kitHint(kit.key).key());
+        }
     }
 
     /** Every screen text is really used by the client screen. */

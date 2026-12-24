@@ -47,6 +47,11 @@ public final class Texts {
         return name(KIT_NAMES, key);
     }
 
+    /** The hint of a {@code CombatKit}, by its key. */
+    public static Msg kitHint(String key) {
+        return name(KIT_HINTS, key);
+    }
+
     /** "Low confidence" and so on, by the key of a {@code KitStats.Confidence}. */
     public static Msg confidence(String key) {
         return name(CONFIDENCE_NAMES, key);
@@ -267,6 +272,15 @@ public final class Texts {
             "low", "Low confidence",
             "medium", "Medium confidence",
             "high", "High confidence");
+    /** What makes a fight count for a kit, shown where a kit has no fights yet. */
+    public static final Map<String, Text> KIT_HINTS = named("kit_hint",
+            "crystal", "Counts when crystals and anchors do much of your damage or make up many of your hits",
+            "mace", "Counts when the mace does much of your damage",
+            "spear", "Counts when the spear is your main weapon",
+            "smp", "Counts fights with several kinds of supplies (totems, gapples, pearls, potions), with or without "
+                    + "a spear",
+            "axe_shield", "Counts fights with an axe and a shield, without an SMP set of supplies",
+            "sword", "Counts sword fights without an SMP set of supplies");
     public static final Text KIT_UNKNOWN = t("kit.unknown", "Unknown kit: %s");
     /** The kit, then the player. */
     public static final Text KIT_NO_FIGHTS = t("kit.no_fights", "No %s fights recorded for %s");
