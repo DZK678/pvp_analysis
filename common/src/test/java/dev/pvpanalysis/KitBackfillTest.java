@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Profiles from before kits (schema version 2) get them from the fight history, once. */
+/** Older profiles get their kits from the fight history, once: none yet (version 2) or the old rules (version 3). */
 class KitBackfillTest {
     private static final long DAY = 86_400_000L;
 
@@ -116,7 +116,7 @@ class KitBackfillTest {
         play();
         PvpAnalysis core = open();
         PlayerProfile a = core.storage.profile(A);
-        assertEquals(3, a.schemaVersion);
+        assertEquals(4, a.schemaVersion);
         assertEquals(List.of(CombatKit.SWORD, CombatKit.SWORD, CombatKit.SWORD, CombatKit.SWORD, CombatKit.SWORD,
                 CombatKit.MACE, CombatKit.MACE), kits(a));
         assertTrue(a.samples.stream().allMatch(s -> s.outcome == Outcome.WIN));
@@ -185,7 +185,7 @@ class KitBackfillTest {
         Files.writeString(history(), String.join("\n", lines) + "\n");
         PvpAnalysis core = open();
         PlayerProfile a = core.storage.profile(A);
-        assertEquals(3, a.schemaVersion);
+        assertEquals(4, a.schemaVersion);
         for (int i : new int[]{1, 3, 5}) assertUntold(a.samples.get(i));
         for (int i : new int[]{0, 2, 4}) assertEquals(CombatKit.SWORD, a.samples.get(i).kit, "fight " + i);
         assertEquals(CombatKit.MACE, a.samples.get(6).kit);
@@ -199,10 +199,10 @@ class KitBackfillTest {
         Files.delete(history());
         PvpAnalysis core = open();
         PlayerProfile a = core.storage.profile(A);
-        assertEquals(3, a.schemaVersion);
+        assertEquals(4, a.schemaVersion);
         a.samples.forEach(KitBackfillTest::assertUntold);
         core.close();
-        assertEquals(3, json(A).get("schema_version").getAsInt(), "saved");
+        assertEquals(4, json(A).get("schema_version").getAsInt(), "saved");
     }
 
     @Test
@@ -236,22 +236,87 @@ class KitBackfillTest {
         Files.delete(history());
         Files.move(aside, history());
         core = open();
-        assertEquals(3, core.storage.profile(A).schemaVersion);
+        assertEquals(4, core.storage.profile(A).schemaVersion);
         assertTrue(kits(core.storage.profile(A)).stream().allMatch(Objects::nonNull));
         core.close();
     }
 
+    /** A version 3 profile whose kits were worked out by the old rules: every sample says it was an SMP loss. */
+    private void asVersionThree(UUID id) throws Exception {
+        JsonObject json = json(id);
+        json.addProperty("schema_version", 3);
+        for (JsonElement s : json.getAsJsonArray("samples")) {
+            JsonObject sample = s.getAsJsonObject();
+            sample.addProperty("kit", "smp");
+            sample.addProperty("outcome", "LOSS");
+            JsonObject techniques = new JsonObject();
+            techniques.addProperty("stun_slam", 9);
+            sample.add("techniques", techniques);
+        }
+        Files.writeString(file(id), json.toString());
+    }
+
     @Test
-    void samplesThatAlreadyHaveAnOutcomeAreLeftAlone() throws Exception {
+    void versionThreeKitsAreWorkedOutAgainAndNothingElseChanges() throws Exception {
         play();
-        downgrade(A);
-        JsonObject json = json(A);
-        json.getAsJsonArray("samples").get(0).getAsJsonObject().addProperty("outcome", "DRAW");
-        Files.writeString(file(A), json.toString());
+        JsonObject a = json(A);
+        JsonObject b = json(B);
+        asVersionThree(A);
+        asVersionThree(B);
+
+        open().close();
+        // The kit, outcome and techniques of every sample are what a new fight stores; Skill, Elo, counters and
+        // technique totals are untouched
+        assertEquals(a, json(A));
+        assertEquals(b, json(B));
+        open().close();
+        assertEquals(a, json(A), "a second run changes nothing");
+    }
+
+    @Test
+    void versionThreeWithoutAHistoryKeepsItsKits() throws Exception {
+        play();
+        asVersionThree(A);
+        JsonObject before = json(A);
+        Files.delete(history());
+        open().close();
+        before.addProperty("schema_version", 4);
+        assertEquals(before, json(A));
+    }
+
+    @Test
+    void unreadableHistoryKeepsVersionThree() throws Exception {
+        play();
+        asVersionThree(A);
+        JsonObject before = json(A);
+        Files.delete(history());
+        Files.createDirectory(history()); // opening it fails
         PvpAnalysis core = open();
-        assertEquals(Outcome.DRAW, core.storage.profile(A).samples.get(0).outcome);
-        assertNull(core.storage.profile(A).samples.get(0).kit);
-        assertEquals(CombatKit.SWORD, core.storage.profile(A).samples.get(1).kit);
+        assertEquals(3, core.storage.profile(A).schemaVersion);
+        core.close();
+        assertEquals(before, json(A));
+    }
+
+    @Test
+    void damagedRecordLeavesTheSampleAsItWas() throws Exception {
+        play();
+        asVersionThree(A);
+        List<String> lines = new ArrayList<>(Files.readAllLines(history()));
+        JsonObject line = JsonParser.parseString(lines.get(0)).getAsJsonObject();
+        line.getAsJsonArray("participants").asList().stream().map(JsonElement::getAsJsonObject)
+                .filter(p -> p.get("uuid").getAsString().equals(A.toString())).findFirst().orElseThrow()
+                .add("gear", JsonParser.parseString("[null]"));
+        lines.set(0, line.toString());
+        Files.writeString(history(), String.join("\n", lines) + "\n");
+
+        PvpAnalysis core = open();
+        PlayerProfile a = core.storage.profile(A);
+        assertEquals(4, a.schemaVersion);
+        FightSample damaged = a.samples.get(0);
+        assertEquals(CombatKit.SMP, damaged.kit);
+        assertEquals(Outcome.LOSS, damaged.outcome);
+        assertEquals(Map.of("stun_slam", 9), damaged.techniques);
+        assertEquals(CombatKit.SWORD, a.samples.get(1).kit);
         core.close();
     }
 

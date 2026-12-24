@@ -8,7 +8,7 @@ import java.util.UUID;
 
 /** Persistent per-player data (players/&lt;uuid&gt;.json). */
 public final class PlayerProfile {
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4;
 
     /** Format of the file; 0 when read from a file written before the field existed. */
     public int schemaVersion;
