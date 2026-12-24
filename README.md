@@ -7,7 +7,7 @@
 ## Features
 
 - **Skill Score (0–1000):** based on a player's last 25 fights: damage ratio, mechanics, resource efficiency and consistency.
-- **Tiers and review:** 18 tiers from `LT6` to `HT1`, and `/pvp review` with strengths, weaknesses against the next tier, and tips. See [Tiers and review](#tiers-and-review).
+- **Tiers and review:** 18 tiers from `LT6` to `HT1`, and `/pvp review` with strengths, weaknesses against the next tier, and tips for your tier and kit. See [Tiers and review](#tiers-and-review).
 - **Soft Elo:** shows current form. Wins give more than losses take, and the loss per fight is capped.
 - **Technique detection:** mace and elytra air play, spear jabs and charges, shield parries, jump-resets, cobweb traps, crystal, anchor and TNT minecart bursts, and more. See [Techniques and metrics](#techniques-and-metrics).
 - **Mechanics metrics:** attack cooldown discipline, re-totem speed and heal efficiency, for each fight and averaged in the profile.
@@ -208,18 +208,40 @@ Every tier number has its own colour, brighter from `LT` to `HT`; `UNRANKED` is 
 | `heal_efficiency` | Useful heals / all heals | Same as value |
 | `consistency` | Win part (60%) plus survival part (40%), from 5 fights | Same as value |
 
-Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a tip for each weakness. Crits are scored on the same curve as in Mechanics. While strong combos carry a player's style, crits below the target are shown without a score instead of as a failure. Players with no shield in any known fight are not told to use one. If at least 40% of 3 or more debuff potions missed or also hit the thrower, there is a tip for that too.
+Metrics are averaged over the Skill Score window. A metric that no fight in the window measured, such as re-totem speed for a player who doesn't use totems, is skipped, so it never shows up as a weakness. `defense` and `heal_efficiency` are only stored for fights played since this version. The review lists up to two strengths (at or above the target, biggest lead first), up to three weaknesses (biggest gap first, with the current value and the target) and a [tip](#tips) for each weakness. Crits are scored on the same curve as in Mechanics. While strong combos carry a player's style, crits below the target are shown without a score instead of as a failure. Players with no shield in any known fight are not told to use one. If at least 40% of 3 or more debuff potions missed or also hit the thrower, there is a tip for that too.
+
+### Tips
+
+A tip is a line with the metric's name and one piece of advice; the value and the target are in the weakness right above it. It is picked by what is wrong, by your level and, on a kit tab, by the kit:
+
+| Level | Tiers |
+|---|---|
+| Beginner | `LT6` to `HT5` |
+| Intermediate | `LT4` to `HT3` |
+| Advanced | `LT2` to `HT1` |
+
+An `UNRANKED` player gets the level of the tier their Skill Score would give. On a kit tab the level is the higher one of your overall tier and the kit's tier: a strong player with three spear fights already knows the keys. The target tier and the numbers are still the kit's. `/pvp review` is always about Overall; a spar report is about the kit of that fight.
 
 ## Combat kits
 
 Each player's side of a fight belongs to at most one kit, so two opponents can have different ones. The first rule that matches decides:
 
-1. **Crystal, Mace or Spear:** at least 35% of the damage you dealt came from explosions (crystals and anchors, not TNT minecarts), the mace or the spear. The largest share wins. A mace or spear you only carried changes nothing.
+1. **Crystal, Mace or Spear:** a special weapon did its part (see below). If several did, the one with the largest share of your damage wins.
 2. **Crystal:** you dealt less than 4 damage, but carried end crystals with obsidian or a respawn anchor.
-3. **SMP:** you carried or used at least two different kinds of supplies: totems, golden apples, ender pearls, potions, experience bottles, wind charges, cobwebs.
+3. **SMP:** you had an SMP set of supplies.
 4. **Axe & Shield:** an axe together with a shield (or a shield you disabled), or an axe and no sword.
 5. **Sword:** a sword.
 6. Anything else counts only in **Overall**.
+
+**An SMP set of supplies** means different kinds of supplies, carried at the start or used: totems, golden apples, ender pearls, potions, experience bottles, wind charges, cobwebs. Three kinds are enough, and two are when you used at least one of them. A totem and a pearl nobody touched don't turn a sword duel into SMP.
+
+**Special weapons** are judged by their share of the damage you dealt and by their hits. Explosions are crystals and anchors, not TNT minecarts. A mace or spear you only carried changes nothing.
+
+- **Crystals and anchors** count with any of: half of the damage; 35% of the damage, unless it was exactly one blast; 20% of the damage with at least 3 blasts that make up 35% of all your hits.
+- **The spear** counts the same way without an SMP set. With one, it has to be your main weapon: half of the damage, or 35% of the damage with at least 3 spear hits that make up half of all your hits. SMP is played with and without a spear.
+- **The mace** needs 35% of the damage, or half of it with an SMP set: one lucky smash doesn't make an SMP fight a mace fight.
+
+Old fights that didn't count spear hits or blasts yet are judged by the damage: 35% is enough.
 
 A kit has its own Skill Score, tier, metrics, review and win/loss record, calculated with the usual formulas from its fights alone. They never affect your real Skill Score, tier or Elo.
 
@@ -228,14 +250,36 @@ A kit has its own Skill Score, tier, metrics, review and win/loss record, calcul
 - **Elo** is always the overall one; there is no Elo per kit.
 - Kits cover the last 400 rated fights at most, so their totals can be lower than the Overall ones. Combat logs that gave no Skill Score count only in Overall.
 
-The kits of older fights are filled in from `fights_history.jsonl` once, on the first start with this version. That start takes longer on a server with a large history: about 7 seconds in a test with 900 MB. Fights that are no longer in the file count only in Overall.
+The kits of stored fights are worked out again from `fights_history.jsonl` once, on the first start with this version. That start takes longer on a server with a large history: about 7 seconds in a test with 900 MB. A fight that is no longer in the file keeps the kit it had; one that never got a kit counts only in Overall. Skill Score, tier and Elo don't change.
+
+### What a kit tab shows
+
+A kit tab has only the rows that mean something for that kit, and its strengths, weaknesses and tips are about those rows alone.
+
+| Row | Overall | Crystal | Mace | Spear | SMP | Axe & Shield | Sword |
+|---|---|---|---|---|---|---|---|
+| Damage ratio | yes | yes | yes | yes | yes | yes | yes |
+| Attack charge | yes | — | — | yes | yes | yes | yes |
+| Crit rate | yes | — | — | — | yes | yes | yes |
+| Defense | yes | — | yes | yes | yes | yes | yes |
+| Shield parries | yes | — | yes | — | yes | yes | — |
+| Re-totem speed | yes | yes | yes | yes | yes | — | — |
+| Heal efficiency | yes | yes | yes | yes | yes | if measured | if measured |
+| Mechanics | yes | yes | yes | yes | yes | yes | yes |
+| Consistency | yes | yes | yes | yes | yes | yes | yes |
+| Mace techniques | yes | — | yes | — | — | — | — |
+| Spear techniques | yes | — | — | yes | if measured | — | — |
+
+Attack charge is left out for the mace on purpose: a smash gets its fall bonus whatever the charge, and Stun Slam and Breach Swap hit right after a slot switch, which resets it.
+
+A kit tab also shows only the style tags that belong to the kit, `balanced` when none of yours does. Overall shows all of them.
 
 ## Dossier menu
 
 `/pvp menu [player]` shows the same data as `/pvp stats` and `/pvp review` in one window. Players can also click **[Open menu]** under the output of those two commands. What opens depends on the client:
 
-- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the ladder of 18 tiers `LT6 → MT6 → HT6 → … → HT1` with your tier highlighted in its colour (muted while it is provisional) and a bar showing progress to the next one. In a narrow window (a GUI under about 426 pixels wide) only your tier, the `LT` tiers and `HT1` are labelled. The tier badge next to the name has the tier's colour too. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. Crits and shield parries have no bar: they are informational parts of Mechanics, not review metrics. The right column has strengths, the three biggest weaknesses at most with the gap to the target, and tips. Both columns scroll. `Esc` or **Close** closes it. Once you have fights with a [kit](#combat-kits), tabs above the header switch between Overall and each kit you have played. In a narrow window they become `◀ Crystal (2/5) ▶`. The tabs also work with `Tab` and `Enter`. A kit tab shows its approximate tier (`≈`), the confidence, the number of fights and the overall Elo.
-- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier, its name in the tier's colour, and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits, informational, never coloured), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (top weaknesses, up to three), book (tips). A green name means the metric is at the target tier, red means below, yellow means not scored, grey means no data. Bottom row: buttons for Overall (compass), Crystal (end crystal), Mace (mace), Spear (trident), SMP (totem), Axe & Shield (iron axe) and Sword (diamond sword), with the approximate tier, fights and confidence. A click switches the page in place, and the selected button glints. A kit with no fights is a grey dye. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
+- **With the mod:** a custom screen. The header has the name, tier, Skill Score, Elo with peak, win/loss record and style tags. Under it is the ladder of 18 tiers `LT6 → MT6 → HT6 → … → HT1` with your tier highlighted in its colour (muted while it is provisional) and a bar showing progress to the next one. In a narrow window (a GUI under about 426 pixels wide) only your tier, the `LT` tiers and `HT1` are labelled. The tier badge next to the name has the tier's colour too. The left column lists core metrics, each with a bar and a tick at the target tier's benchmark; metrics with no data show `N/A`, and hovering technique rows shows the counts. Crits and shield parries have no bar: they are informational parts of Mechanics, not review metrics. The right column, **Review**, has strengths, **Weaknesses (target …)** with the three biggest gaps at most, and **Tips**. Both columns scroll. `Esc` or **Close** closes it. Once you have fights with a [kit](#combat-kits), tabs above the header switch between Overall and each kit. When all seven fit, kits you haven't played are there too, dimmed, with a tooltip that tells what counts for them; otherwise only the played ones are shown, and in a narrow window they become `◀ Crystal (2/5) ▶`. The tabs also work with `Tab` and `Enter`. A kit tab shows its approximate tier (`≈`), the confidence, the number of fights and the overall Elo.
+- **Vanilla client:** a read-only double chest, in English. Top row: nether star (tier, its name in the tier's colour, and progress), player head (Skill, Elo, fights), name tag (style). Second row: a progress bar of glass panes. Left: diamond sword (attack charge), netherite axe (damage ratio), spectral arrow (crits, informational, never coloured), shield (defense and parries), totem (re-totem speed), golden apple (heal efficiency), mace and trident (mace and spear techniques), blaze powder (mechanics), clock (consistency). Right: emerald (strengths), redstone (**Weaknesses (target …)**, up to three), book (**Tips**). A green name means the metric is at the target tier, red means below, yellow means not scored, grey means no data. Bottom row: buttons for Overall (compass), Crystal (end crystal), Mace (mace), Spear (trident), SMP (totem), Axe & Shield (iron axe) and Sword (diamond sword), with the approximate tier, fights and confidence. A click switches the page in place, and the selected button glints. A kit with no fights is a grey dye that tells what counts for it. A row a tab doesn't show is plain glass. Items can't be taken, moved, swapped or dropped. The barrier closes the menu.
 
 **Open PvP dossier** opens your own dossier with a key. It's unbound by default; set it in *Options → Controls → Key Binds → PvP Analysis*. It needs the same permission as `/pvp menu` and works once a second at most.
 
@@ -521,11 +565,11 @@ The mod sends valid fights and exported dossiers as JSON `POST` requests. If a t
   "points_to_next_tier": 30.0,
   "strengths": [{"metric": "heal_efficiency", "label": "Heal efficiency", "unit": "ratio", "value": 1.0, "target": 0.63, "gap": 0.37}],
   "weaknesses": [{"metric": "retotem", "label": "Re-totem speed", "unit": "ticks", "value": 30.0, "target": 17.32, "gap": 12.68}],
-  "recommendations": ["Re-totem 30.0 ticks, need 17.3 ticks. Keep a totem in your hotbar and swap it to your offhand (F) right after a pop."]
+  "recommendations": ["Re-totem speed: Give the spare totem one fixed hotbar key, and refill that slot in every pause, before you eat."]
 }
 ```
 
-`next_tier` and `points_to_next_tier` are left out at `HT1`. An `UNRANKED` dossier adds `fights_to_rank`. `unit` is `ratio` (0 to 1) or `ticks` (lower is better), and `gap` is always the distance between `value` and `target`.
+`recommendations` are the [tips](#tips): their text depends on the tier and, in a kit dossier, on the kit, and they don't repeat the numbers, which are in `weaknesses`. `next_tier` and `points_to_next_tier` are left out at `HT1`. An `UNRANKED` dossier adds `fights_to_rank`. `unit` is `ratio` (0 to 1) or `ticks` (lower is better), and `gap` is always the distance between `value` and `target`.
 
 A dossier without a kit also has `kits`, with one entry per kit played:
 
