@@ -283,11 +283,11 @@ class OpenDossierPayloadTest {
     @Test
     void nestedMessagesKeepTheirKeysAndArguments() {
         DossierView v = view(profile(c, 12, 0.6));
-        Msg nested = Texts.ADVICE_MECHANICS.of(Msg.literal("40%"), Msg.literal("70%"),
-                Texts.ADVICE_MECHANICS_COMBO.of("2.5"));
+        Msg nested = Texts.ADVICE_LINE.of(Texts.METRIC_MECHANICS.of(),
+                Texts.ADVICE_TIPS.get("combos.beginner").of("2.5"));
         Msg decoded = roundTrip(withTip(v, nested)).recommendations().get(0);
         assertEquals(nested, decoded);
-        assertEquals("pvp_analysis.advice.mechanics", decoded.key());
+        assertEquals("pvp_analysis.advice.line", decoded.key());
         assertEquals(nested.english(), decoded.english());
     }
 

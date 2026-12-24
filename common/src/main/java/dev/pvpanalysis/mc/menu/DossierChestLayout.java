@@ -118,14 +118,15 @@ public final class DossierChestLayout {
             if (slot != null) c.setItem(slot, metric(m, v));
         }
         c.setItem(STRENGTHS, insights(Items.EMERALD, "Strengths", ChatFormatting.GREEN, v.strengths(), v, true));
-        c.setItem(WEAKNESSES, insights(Items.REDSTONE, "Top weaknesses (up to 3)", ChatFormatting.RED, v.weaknesses(), v, false));
+        c.setItem(WEAKNESSES, insights(Items.REDSTONE, "Weaknesses (target " + v.targetTier() + ")", ChatFormatting.RED,
+                v.weaknesses(), v, false));
         List<Component> tips = new ArrayList<>();
         for (Msg tip : v.recommendations()) {
             List<String> lines = wrap(tip.english());
             for (int i = 0; i < lines.size(); i++) tips.add(text((i == 0 ? "» " : "  ") + lines.get(i), ChatFormatting.GRAY));
         }
         if (tips.isEmpty()) tips.add(gray("No tips yet"));
-        c.setItem(RECOMMENDATIONS, named(new ItemStack(Items.BOOK), text("Recommendations", ChatFormatting.AQUA), tips));
+        c.setItem(RECOMMENDATIONS, named(new ItemStack(Items.BOOK), text("Tips", ChatFormatting.AQUA), tips));
         c.setItem(CLOSE, named(new ItemStack(Items.BARRIER), text("Close", ChatFormatting.RED), List.of()));
         KIT_BUTTONS.forEach((slot, button) -> c.setItem(slot, kitButton(button, dossiers, button.key.equals(tab))));
     }
@@ -134,8 +135,10 @@ public final class DossierChestLayout {
         KitDossiers.KitTab kit = dossiers.tab(button.key);
         String name = Texts.kit(button.key).english();
         if (kit == null && !button.key.equals(KitDossiers.OVERALL)) {
-            return named(new ItemStack(Items.GRAY_DYE), text(name, ChatFormatting.GRAY),
-                    List.of(gray("No fights yet")));
+            List<Component> lore = new ArrayList<>();
+            lore.add(gray("No fights yet"));
+            wrap(Texts.kitHint(button.key).english()).forEach(line -> lore.add(text(line, ChatFormatting.DARK_GRAY)));
+            return named(new ItemStack(Items.GRAY_DYE), text(name, ChatFormatting.GRAY), lore);
         }
         DossierView v = dossiers.view(button.key);
         List<Component> lore = new ArrayList<>();

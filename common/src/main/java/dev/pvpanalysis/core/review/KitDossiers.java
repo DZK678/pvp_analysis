@@ -4,6 +4,7 @@ import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.KitStats;
+import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.text.Msg;
 import dev.pvpanalysis.core.text.Texts;
 
@@ -32,17 +33,19 @@ public record KitDossiers(DossierView overall, List<KitTab> kits, String selecte
     }
 
     public static KitDossiers of(PlayerProfile profile, PvpConfig c, String selected) {
+        PvpTier overallTier = PlayerReviewAnalyzer.coachingTier(profile, c);
         List<KitTab> kits = new ArrayList<>();
         for (CombatKit kit : CombatKit.values()) {
             PlayerProfile p = KitStats.project(profile, kit, c);
             if (p.samples.isEmpty()) continue;
-            kits.add(new KitTab(kit.key, Texts.kit(kit.key), KitStats.confidence(p.samples, c).key, view(p, c)));
+            kits.add(new KitTab(kit.key, Texts.kit(kit.key), KitStats.confidence(p.samples, c).key,
+                    view(p, kit, overallTier, c)));
         }
-        return new KitDossiers(view(profile, c), kits, selected);
+        return new KitDossiers(view(profile, null, null, c), kits, selected);
     }
 
-    private static DossierView view(PlayerProfile p, PvpConfig c) {
-        return DossierView.of(p, PlayerReviewAnalyzer.analyze(p, c), c);
+    private static DossierView view(PlayerProfile p, CombatKit kit, PvpTier overallTier, PvpConfig c) {
+        return DossierView.of(p, PlayerReviewAnalyzer.analyze(p, kit, overallTier, c), c, kit);
     }
 
     /** The tab of a kit; null for {@link #OVERALL} and for a kit without fights. */

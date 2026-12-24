@@ -300,19 +300,19 @@ class ConditionalMetricsTest {
             s.defense = 0.1;
             s.shieldInKit = false;
         });
-        assertTrue(says(without, "Jump as you take a hit"));
-        assertFalse(says(without, "Raise your shield"));
-        assertTrue(says(review(s -> {
+        assertTrue(Tips.has(without, "defense_no_shield"), Tips.of(without).toString());
+        assertFalse(Tips.has(without, "defense"));
+        assertTrue(Tips.has(review(s -> {
             s.defense = 0.1;
             s.shieldInKit = true;
-        }), "Raise your shield"));
-        assertTrue(says(review(s -> s.defense = 0.1), "Raise your shield"), "older fights: unknown");
+        }), "defense"));
+        assertTrue(Tips.has(review(s -> s.defense = 0.1), "defense"), "older fights: unknown");
         boolean[] first = {true};
-        assertFalse(says(review(s -> {
+        assertFalse(Tips.has(review(s -> {
             s.defense = 0.1;
             s.shieldInKit = first[0] ? null : false;
             first[0] = false;
-        }), "Raise your shield"), "what is known wins over older fights");
+        }), "defense"), "what is known wins over older fights");
     }
 
     @Test
@@ -321,7 +321,8 @@ class ConditionalMetricsTest {
         PlayerReview.MetricResult m = r.weaknesses.stream().filter(w -> w.metric.equals("retotem")).findFirst()
                 .orElseThrow();
         assertEquals(40, m.value, 1e-9);
-        assertTrue(says(r, "in your inventory: 5"));
+        assertTrue(Tips.has(r, "retotem_failed"), Tips.of(r).toString());
+        assertTrue(says(r, "in your inventory: 5."), "the number of failures");
     }
 
     @Test

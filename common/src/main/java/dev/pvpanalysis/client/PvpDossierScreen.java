@@ -1,5 +1,6 @@
 package dev.pvpanalysis.client;
 
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.review.DossierView;
 import dev.pvpanalysis.core.review.KitDossiers;
@@ -9,6 +10,7 @@ import dev.pvpanalysis.mc.Chat;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -26,7 +28,8 @@ import java.util.stream.IntStream;
 /**
  * The dossier on a modded client: header with tier, Skill and Elo, the tier ladder with progress, core metrics on the
  * left and the review on the right. Sizes follow the GUI scale; both columns scroll when they do not fit. A strip of
- * tabs above the header switches between all fights and the played kits; it is not there without kits.
+ * tabs above the header switches between all fights and the played kits; it is not there without kits. When there is
+ * room for every kit, the ones without fights are there too, dimmed, and tell what counts for them.
  */
 public final class PvpDossierScreen extends Screen {
     private static final PvpTier[] LADDER = PvpTier.ranked();
@@ -41,6 +44,8 @@ public final class PvpDossierScreen extends Screen {
     private static final int RED = 0xFFFF6B6B;
     private static final int AQUA = 0xFF5FD3E6;
     private static final int TRACK = 0xFF2C2E3C;
+    /** The label of a kit without fights. */
+    private static final int DIMMED = 0xFF5C5E70;
     /** Black: readable (4.5:1) on the colour of every tier. */
     static final int BADGE_TEXT = 0xFF000000;
     private static final int PAD = 8;
@@ -116,15 +121,20 @@ public final class PvpDossierScreen extends Screen {
     private void addTabs() {
         int x = left + PAD;
         int total = panelWidth - PAD * 2;
-        List<DossierGeometry.Span> tabs = DossierGeometry.tabs(widths(tabNames), total);
-        for (int i = 0; i < tabs.size(); i++) {
-            int index = i;
-            addRenderableWidget(new StripButton(x, tabs.get(i), tabNames.get(i), () -> tab == index,
-                    () -> Component.translatable("gui.narrate.tab", tab != index ? tabNames.get(index)
-                            : Component.translatable("screen.pvp_analysis.dossier.tab_selected", tabNames.get(index))),
-                    () -> show(index)));
+        // Overall and every kit, played or not
+        List<String> keys = new ArrayList<>(List.of(KitDossiers.OVERALL));
+        for (CombatKit kit : CombatKit.values()) keys.add(kit.key);
+        List<Component> names = keys.stream().<Component>map(k -> Chat.of(Texts.kit(k))).toList();
+        boolean[] played = new boolean[keys.size()];
+        for (int i = 0; i < keys.size(); i++) played[i] = tabKeys.contains(keys.get(i));
+
+        DossierGeometry.Strip strip = DossierGeometry.strip(widths(names), played, total);
+        for (int i = 0; i < strip.tabs().size(); i++) {
+            int all = strip.tabs().get(i);
+            if (played[all]) addTab(x, strip.spans().get(i), tabKeys.indexOf(keys.get(all)));
+            else addUnplayedTab(x, strip.spans().get(i), keys.get(all), names.get(all));
         }
-        if (!tabs.isEmpty()) return;
+        if (!strip.tabs().isEmpty()) return;
         pager = DossierGeometry.pager(widths(IntStream.range(0, tabNames.size()).mapToObj(this::pageName).toList()),
                 total);
         addRenderableWidget(new StripButton(x, pager.previous(), Component.literal("◀"), () -> false,
@@ -133,6 +143,24 @@ public final class PvpDossierScreen extends Screen {
         addRenderableWidget(new StripButton(x, pager.next(), Component.literal("▶"), () -> false,
                 () -> Component.translatable("screen.pvp_analysis.dossier.next_tab", pageName(tab)),
                 () -> show(DossierGeometry.wrap(tab + 1, tabKeys.size()))));
+    }
+
+    private void addTab(int stripLeft, DossierGeometry.Span span, int index) {
+        addRenderableWidget(new StripButton(stripLeft, span, tabNames.get(index), () -> tab == index,
+                () -> Component.translatable("gui.narrate.tab", tab != index ? tabNames.get(index)
+                        : Component.translatable("screen.pvp_analysis.dossier.tab_selected", tabNames.get(index))),
+                () -> show(index)));
+    }
+
+    /** An inactive button: it cannot be clicked or focused, only hovered for what counts for the kit. */
+    private void addUnplayedTab(int stripLeft, DossierGeometry.Span span, String key, Component name) {
+        StripButton button = new StripButton(stripLeft, span, name, () -> false,
+                () -> Component.translatable("gui.narrate.tab", name), () -> {
+        });
+        button.active = false;
+        button.setTooltip(Tooltip.create(Component.translatable("screen.pvp_analysis.dossier.no_fights")
+                .append("\n").append(Chat.of(Texts.kitHint(key)))));
+        addRenderableWidget(button);
     }
 
     /** "Crystal (2/5)" */
@@ -171,11 +199,11 @@ public final class PvpDossierScreen extends Screen {
             int right = getX() + width;
             int bottom = getY() + height;
             // The selected tab has the colour of the header it belongs to
-            g.fill(getX(), getY(), right, bottom, shown ? HEADER_BG : isHovered() ? TRACK : CARD);
+            g.fill(getX(), getY(), right, bottom, shown ? HEADER_BG : active && isHovered() ? TRACK : CARD);
             if (shown) g.fill(getX(), getY(), right, getY() + 1, GOLD);
             if (isFocused()) g.renderOutline(getX(), getY(), width, height, 0xFFFFFFFF);
             g.drawString(font, getMessage(), getX() + (width - font.width(getMessage())) / 2, getY() + 3,
-                    shown ? GOLD : isHoveredOrFocused() ? TEXT : MUTED, false);
+                    !active ? DIMMED : shown ? GOLD : isHoveredOrFocused() ? TEXT : MUTED, false);
         }
 
         @Override

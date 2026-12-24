@@ -118,25 +118,28 @@ public final class StorageManager {
             for (FightSample s : p.samples) s.repeat = s.weight < 1;
             p.schemaVersion = 2;
         }
-        // Version 3 needs the history: see backfillKits
+        // Versions 3 and 4 need the history: see backfillKits
     }
 
     /**
-     * Version 3: gives the samples of older profiles the kit, outcome and techniques of their fights. Runs in
-     * {@link #load}, before anything is queued on the executors, so the history can be read right here.
+     * Versions 3 and 4: works out the kit, outcome and techniques of every sample of an older profile again, from its
+     * fight. Version 3 added the three fields, version 4 changed the rules of {@link KitClassifier}. A sample whose
+     * fight is no longer in the history keeps what it has. Runs in {@link #load}, before anything is queued on the
+     * executors, so the history can be read right here.
      *
      * <p>This is the only read of the history that does not go through {@link #query}. It cannot leak fights from
      * before a reset: it only fills samples the profile still has, and a reset removes those.
      */
     private void backfillKits() {
-        List<PlayerProfile> old = profiles.values().stream().filter(p -> p.schemaVersion < 3).toList();
+        List<PlayerProfile> old = profiles.values().stream()
+                .filter(p -> p.schemaVersion < PlayerProfile.SCHEMA_VERSION).toList();
         if (old.isEmpty()) return;
         // Fight time to player to samples. Both times are the same clock reading, so they are equal
         Map<Long, Map<UUID, FightSample>> wanted = new HashMap<>();
         int samples = 0;
         for (PlayerProfile p : old) {
             for (FightSample s : p.samples) {
-                if (s.timestamp <= 0 || s.kit != null || s.outcome != null || s.techniques != null) continue;
+                if (s.timestamp <= 0) continue;
                 wanted.computeIfAbsent(s.timestamp, t -> new HashMap<>()).put(p.uuid, s);
                 samples++;
             }
@@ -157,7 +160,7 @@ public final class StorageManager {
                     return true;
                 });
             } catch (IOException e) {
-                // Still version 2: the next start tries again with the samples that are left
+                // The version stays, so the next start reads all of them again
                 Constants.LOG.error("PvP kits of older fights could not be read, trying again on the next start", e);
                 return;
             }
@@ -165,7 +168,7 @@ public final class StorageManager {
                     (System.nanoTime() - started) / 1_000_000);
         }
         for (PlayerProfile p : old) {
-            p.schemaVersion = 3;
+            p.schemaVersion = PlayerProfile.SCHEMA_VERSION;
             save(p);
         }
     }

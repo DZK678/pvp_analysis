@@ -3,6 +3,7 @@ package dev.pvpanalysis;
 import com.mojang.authlib.GameProfile;
 import dev.pvpanalysis.core.config.PvpConfig;
 import dev.pvpanalysis.core.model.CombatKit;
+import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.Outcome;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
@@ -40,6 +41,7 @@ class PvpChestMenuTest {
     private static final int CRYSTAL = 46;
     private static final int MACE = 47;
     private static final int SWORD = 52;
+    private static final int SMP = 50;
 
     @BeforeAll
     static void bootstrap() {
@@ -134,8 +136,11 @@ class PvpChestMenuTest {
 
         assertTrue(c.getItem(DossierChestLayout.STRENGTHS).is(Items.EMERALD));
         assertTrue(c.getItem(DossierChestLayout.WEAKNESSES).is(Items.REDSTONE));
+        // Skill 600 is HT4, so the tab is compared with LT3
+        assertEquals("Weaknesses (target LT3)", name(c.getItem(DossierChestLayout.WEAKNESSES)));
         ItemStack book = c.getItem(DossierChestLayout.RECOMMENDATIONS);
         assertTrue(book.is(Items.BOOK));
+        assertEquals("Tips", name(book));
         assertTrue(lore(book).get(0).startsWith("» "));
         assertTrue(lore(book).stream().allMatch(l -> l.length() <= 42), "lore is wrapped: " + lore(book));
         assertTrue(c.getItem(DossierChestLayout.CLOSE).is(Items.BARRIER));
@@ -217,7 +222,40 @@ class PvpChestMenuTest {
         assertEquals("Selected", lore(c.getItem(OVERALL)).get(2), "and has no confidence");
         assertTrue(c.getItem(MACE).is(Items.GRAY_DYE));
         assertEquals("Mace", name(c.getItem(MACE)));
-        assertEquals(List.of("No fights yet"), lore(c.getItem(MACE)));
+        List<String> mace = lore(c.getItem(MACE));
+        assertEquals("No fights yet", mace.get(0));
+        assertEquals("Counts when the mace does much of your damage",
+                String.join(" ", mace.subList(1, mace.size())));
+        assertTrue(mace.stream().allMatch(l -> l.length() <= 40), "wrapped: " + mace);
+    }
+
+    @Test
+    void aRowTheTabDoesNotShowIsPlainGlass() {
+        for (boolean spear : new boolean[]{true, false}) {
+            PlayerProfile p = KitStatsTest.player();
+            FightSample smp = KitStatsTest.add(p, CombatKit.SMP, Outcome.WIN, 0.5, 1);
+            if (spear) smp.techniques = Map.of("spear_jab", 2);
+            KitStatsTest.add(p, CombatKit.SWORD, 2, 0.5);
+            p.techniqueTotals.putAll(Map.of("spear_jab", 2, "stun_slam", 1));
+            FightProcessor.recompute(p, C);
+            PvpChestMenu menu = new PvpChestMenu(1, new Inventory(null), KitDossiers.of(p, C, "overall"), HEAD);
+            Container c = menu.display();
+            List<ItemStack> overall = snapshot(c);
+            assertTrue(c.getItem(28).is(Items.TOTEM_OF_UNDYING) && c.getItem(30).is(Items.MACE)
+                    && c.getItem(31).is(Items.TRIDENT));
+
+            click(menu, SMP);
+            assertTrue(c.getItem(30).is(Items.GRAY_STAINED_GLASS_PANE), "no mace row on SMP");
+            assertEquals(spear, c.getItem(31).is(Items.TRIDENT));
+            assertEquals(!spear, c.getItem(31).is(Items.GRAY_STAINED_GLASS_PANE));
+            click(menu, SWORD);
+            assertTrue(c.getItem(28).is(Items.GRAY_STAINED_GLASS_PANE), "no totem row on Sword");
+            click(menu, OVERALL);
+            List<ItemStack> back = snapshot(c);
+            for (int i = 0; i < back.size(); i++) {
+                assertTrue(ItemStack.matches(overall.get(i), back.get(i)), "slot " + i);
+            }
+        }
     }
 
     @Test

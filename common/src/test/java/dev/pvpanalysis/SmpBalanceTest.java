@@ -18,7 +18,6 @@ import dev.pvpanalysis.core.rating.SkillCalculator;
 import dev.pvpanalysis.core.review.PlayerReview;
 import dev.pvpanalysis.core.review.PlayerReviewAnalyzer;
 import dev.pvpanalysis.core.storage.StorageManager;
-import dev.pvpanalysis.core.text.Texts;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -169,28 +168,22 @@ class SmpBalanceTest {
         return PlayerReviewAnalyzer.analyze(p, c);
     }
 
-    private static boolean says(PlayerReview r, String text) {
-        return r.recommendations.stream().anyMatch(a -> a.contains(text));
-    }
-
     @Test
     void reviewNeverScoldsTheSecondStyle() {
-        String crits = "Land more crits";
-        String combos = "Build combos";
         PlayerReview combo = review(0.5, 0.1, 0.9);
-        assertFalse(says(combo, crits) || says(combo, combos));
-        assertTrue(says(combo, "Add techniques"));
+        assertFalse(Tips.has(combo, "crits") || Tips.has(combo, "combos"));
+        assertTrue(Tips.has(combo, "techniques"));
         PlayerReview crit = review(0.5, 0.9, 0.1);
-        assertFalse(says(crit, crits) || says(crit, combos));
-        assertTrue(says(review(0.5, 0.1, 0.4), combos), "no strong style: build on the one they lean to");
-        assertTrue(says(review(0.5, 0.4, 0.1), crits));
+        assertFalse(Tips.has(crit, "crits") || Tips.has(crit, "combos"));
+        assertTrue(Tips.has(review(0.5, 0.1, 0.4), "combos"), "no strong style: build on the one they lean to");
+        assertTrue(Tips.has(review(0.5, 0.4, 0.1), "crits"));
     }
 
     @Test
     void secondStyleIsRoomToGrowForHighTiers() {
-        assertTrue(says(review(0.88, 0.2, 0.9), Texts.ADVICE_MECHANICS_SECOND_CRITS.english()));
-        assertTrue(says(review(0.88, 0.9, 0.2), Texts.ADVICE_MECHANICS_SECOND_COMBO.english()));
-        assertTrue(says(review(0.88, 0.9, 0.8), "Add techniques"));
+        assertTrue(Tips.has(review(0.88, 0.2, 0.9), "second_crits"));
+        assertTrue(Tips.has(review(0.88, 0.9, 0.2), "second_combo"));
+        assertTrue(Tips.has(review(0.88, 0.9, 0.8), "techniques"));
     }
 
     // ---- 3. Short fights, consistency, outliers ----

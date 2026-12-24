@@ -1,12 +1,14 @@
 package dev.pvpanalysis.core.review;
 
 import dev.pvpanalysis.core.config.PvpConfig;
+import dev.pvpanalysis.core.model.CombatKit;
 import dev.pvpanalysis.core.model.FightSample;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.rating.FightProcessor;
 import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.rating.SkillCalculator;
 import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Text;
 import dev.pvpanalysis.core.text.Texts;
 
 import java.util.ArrayList;
@@ -20,10 +22,14 @@ import java.util.function.Function;
  * tier is a 0..1 score equal to its Skill threshold / 1000: Skill is a weighted average of 0..1 parts, so a player
  * whose parts all reach that score sits at the threshold. Metrics are read over the Skill Score window; one that no
  * fight measured (no totems, no heals) is left out entirely.
+ *
+ * <p>Each weakness gets one tip. First its variant is picked (the metric, or for some of them what exactly is wrong),
+ * then the first of {@code <variant>.<level>.<kit>}, {@code <variant>.<level>}, {@code <variant>.<kit>} and
+ * {@code <variant>} among {@link Texts#ADVICE_TIPS}. Overall has no kit part.
  */
 public final class PlayerReviewAnalyzer {
     static final int MAX_STRENGTHS = 2;
-    public static final int MAX_WEAKNESSES = 3;
+    static final int MAX_WEAKNESSES = 3;
 
     private PlayerReviewAnalyzer() {
     }
@@ -31,7 +37,20 @@ public final class PlayerReviewAnalyzer {
     private record Measured(ReviewMetric metric, double value, double score) {
     }
 
+    /** The overall review. */
     public static PlayerReview analyze(PlayerProfile profile, PvpConfig c) {
+        return analyze(profile, null, null, c);
+    }
+
+    /**
+     * The review of one tab.
+     *
+     * @param profile     for a kit, its projection (see {@code KitStats.project})
+     * @param kit         only the metrics of this tab are judged; null for Overall
+     * @param overallTier for a projection, the {@link #coachingTier} of the full profile: the tips are written for the
+     *                    higher of it and the profile's own tier; null when only that one counts
+     */
+    public static PlayerReview analyze(PlayerProfile profile, CombatKit kit, PvpTier overallTier, PvpConfig c) {
         PlayerReview r = new PlayerReview();
         r.skill = round(profile.skill);
         r.validFights = profile.validFights;
@@ -51,7 +70,9 @@ public final class PlayerReviewAnalyzer {
         List<Measured> measured = new ArrayList<>();
         for (ReviewMetric m : ReviewMetric.values()) {
             Double value = m.value(window, c);
-            if (value != null) measured.add(new Measured(m, value, m.score(value)));
+            if (value != null && KitView.shows(kit, m.key, true)) {
+                measured.add(new Measured(m, value, m.score(value)));
+            }
         }
         // Stable sorts keep enum order on ties, so the review is deterministic
         measured.stream().filter(m -> m.score >= targetScore)
@@ -63,7 +84,13 @@ public final class PlayerReviewAnalyzer {
 
         if (r.fightsToRank != null) r.advice.add(Texts.ADVICE_RANK_UP.of(r.fightsToRank));
         if (window.isEmpty()) r.advice.add(Texts.ADVICE_NO_FIGHTS.of());
-        for (PlayerReview.MetricResult w : r.weaknesses) r.advice.add(advice(w, window, r.targetTier.ordinal() >= PvpTier.LT2.ordinal()));
+        CoachLevel level = CoachLevel.of(overallTier != null && overallTier.ordinal() > base.ordinal()
+                ? overallTier : base);
+        boolean highTier = r.targetTier.ordinal() >= PvpTier.LT2.ordinal();
+        for (PlayerReview.MetricResult w : r.weaknesses) {
+            r.advice.add(Texts.ADVICE_LINE.of(Texts.metric(w.metric, w.label).of(),
+                    advice(w.metric, window, kit, level, highTier)));
+        }
         Msg debuffs = debuffTip(window);
         if (debuffs != null) r.advice.add(debuffs);
         if (!window.isEmpty() && r.weaknesses.isEmpty()) {
@@ -89,23 +116,38 @@ public final class PlayerReviewAnalyzer {
         return r;
     }
 
-    /** One concrete tip per weakness, quoting the current value and the target. */
-    static Msg advice(PlayerReview.MetricResult w, List<FightSample> window, boolean highTier) {
-        Msg now = w.valueText;
-        Msg need = w.targetText;
-        return switch (w.metric) {
-            case "damage_ratio" -> Texts.ADVICE_DAMAGE_RATIO.of(now, need);
-            case "attack_charge" -> Texts.ADVICE_ATTACK_CHARGE.of(now, need);
-            case "mechanics" -> Texts.ADVICE_MECHANICS.of(now, need, mechanicsTip(window, highTier));
-            case "defense" -> (carriesShield(window) ? Texts.ADVICE_DEFENSE : Texts.ADVICE_DEFENSE_NO_SHIELD).of(now, need);
+    /** The tier a player is coached at: their own, or for UNRANKED the one their Skill Score would give. */
+    public static PvpTier coachingTier(PlayerProfile profile, PvpConfig c) {
+        PvpTier tier = PvpTier.of(profile, c);
+        return tier == PvpTier.UNRANKED ? PvpTier.forSkill(profile.skill, c) : tier;
+    }
+
+    /** One concrete tip per weakness; the values themselves are in the weakness right above it. */
+    private static Msg advice(String metric, List<FightSample> window, CombatKit kit, CoachLevel level,
+                              boolean highTier) {
+        return switch (metric) {
             case "retotem" -> {
                 int failed = window.stream().mapToInt(f -> f.failedRetotems).sum();
-                yield failed == 0 ? Texts.ADVICE_RETOTEM.of(now, need) : Texts.ADVICE_RETOTEM_FAILED.of(now, need, failed);
+                yield failed == 0 ? tip("retotem", level, kit) : tip("retotem_failed", level, kit, failed);
             }
-            case "heal_efficiency" -> Texts.ADVICE_HEAL.of(now, need);
-            case "consistency" -> Texts.ADVICE_CONSISTENCY.of(now, need);
-            default -> Texts.ADVICE_GENERIC.of(Texts.metric(w.metric, w.label).of(), now, need);
+            // A sword fighter has no shield to raise, whatever an old fight may say
+            case "defense" -> tip(kit == CombatKit.SWORD || !carriesShield(window) ? "defense_no_shield" : "defense",
+                    level, kit);
+            case "mechanics" -> mechanicsTip(window, kit, level, highTier);
+            default -> tip(metric, level, kit);
         };
+    }
+
+    /** The most specific text there is. A combination without one is a bug, which {@code CoachingTest} rules out. */
+    private static Msg tip(String variant, CoachLevel level, CombatKit kit, Object... args) {
+        String atLevel = variant + "." + level.key;
+        List<String> keys = kit == null ? List.of(atLevel, variant)
+                : List.of(atLevel + "." + kit.key, atLevel, variant + "." + kit.key, variant);
+        for (String key : keys) {
+            Text text = Texts.ADVICE_TIPS.get(key);
+            if (text != null) return text.of(args);
+        }
+        throw new IllegalStateException("No tip for " + variant + " at " + level.key + " for " + kit);
     }
 
     /** Fights from before the kit was tracked say nothing; with only those, the player may well have a shield. */
@@ -132,23 +174,35 @@ public final class PlayerReviewAnalyzer {
 
     /**
      * Crits and combos are two styles and one is enough, so a player is never told to fix the weaker one while the
-     * other is strong. Only towards the top tiers is the second style offered as room to grow.
+     * other is strong. Only towards the top tiers is the second style offered as room to grow. With a crystal, a mace
+     * or a spear the fight turns on neither, so those tabs talk about their techniques.
      */
-    private static Msg mechanicsTip(List<FightSample> window, boolean highTier) {
+    private static Msg mechanicsTip(List<FightSample> window, CombatKit kit, CoachLevel level, boolean highTier) {
+        if (kit == CombatKit.CRYSTAL || kit == CombatKit.MACE || kit == CombatKit.SPEAR) {
+            return tip("techniques", level, kit);
+        }
         double crits = critStyle(window);
         double combos = comboStyle(window);
         if (Math.max(crits, combos) >= STRONG_STYLE) {
             if (highTier && Math.min(crits, combos) < STRONG_STYLE) {
-                return crits > combos ? Texts.ADVICE_MECHANICS_SECOND_COMBO.of() : Texts.ADVICE_MECHANICS_SECOND_CRITS.of();
+                return tip(crits > combos ? "second_combo" : "second_crits", level, kit);
             }
-            return Texts.ADVICE_MECHANICS_TECHNIQUES.of();
+            // SMP is played with and without a spear: only those who use one hear about it
+            return tip("techniques", level, kit == CombatKit.SMP && usesSpear(window) ? CombatKit.SPEAR : kit);
         }
         // No style yet: build on the one the player leans to, crits when there is no clear lean
         if (combos > crits + 0.1) {
-            return Texts.ADVICE_MECHANICS_COMBO.of(
+            return tip("combos", level, kit,
                     String.format(Locale.ROOT, "%.1f", mean(window, f -> (double) f.maxCombo)));
         }
-        return Texts.ADVICE_MECHANICS_CRITS.of(Math.round(mean(window, f -> f.critRate) * 100) + "%");
+        return tip("crits", level, kit, Math.round(mean(window, f -> f.critRate) * 100) + "%");
+    }
+
+    /** At least half of the fights had a spear technique. */
+    private static boolean usesSpear(List<FightSample> window) {
+        long spear = window.stream().filter(f -> f.techniques != null
+                && DossierView.SPEAR_TECHNIQUES.stream().anyMatch(f.techniques::containsKey)).count();
+        return 2 * spear >= window.size();
     }
 
     /** Mean crit score of the window; fights from before it was stored fall back to the crit rate. */

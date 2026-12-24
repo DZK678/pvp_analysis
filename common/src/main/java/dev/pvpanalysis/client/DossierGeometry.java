@@ -5,6 +5,7 @@ import dev.pvpanalysis.core.rating.PvpTier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 
 /** The arithmetic of {@link PvpDossierScreen}, without any client state. */
 final class DossierGeometry {
@@ -99,6 +100,30 @@ final class DossierGeometry {
             x = tab.end() + TAB_GAP;
         }
         return tabs;
+    }
+
+    /**
+     * The tabs that get a button.
+     *
+     * @param tabs  their indices in the full list of tabs
+     * @param spans their places, one per tab; both empty when the {@link #pager} is shown instead
+     */
+    record Strip(List<Integer> tabs, List<Span> spans) {
+    }
+
+    /**
+     * Every tab, the kits without fights too, when they all fit side by side; else only the played ones, and none of
+     * them when those do not fit either.
+     *
+     * @param labelWidths of every tab
+     * @param played      which of them have fights
+     */
+    static Strip strip(int[] labelWidths, boolean[] played, int total) {
+        List<Span> spans = tabs(labelWidths, total);
+        if (!spans.isEmpty()) return new Strip(IntStream.range(0, labelWidths.length).boxed().toList(), spans);
+        List<Integer> shown = IntStream.range(0, labelWidths.length).filter(i -> played[i]).boxed().toList();
+        spans = tabs(shown.stream().mapToInt(i -> labelWidths[i]).toArray(), total);
+        return new Strip(spans.isEmpty() ? List.of() : shown, spans);
     }
 
     /**

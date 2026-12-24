@@ -202,8 +202,11 @@ class TierReviewTest {
         assertEquals(30, retotem.value, 1e-9);
         assertEquals(17.32, retotem.target, 1e-9); // 40 - 36 * 0.63
         assertEquals(3, r.recommendations.size());
-        assertTrue(r.recommendations.get(0).contains("60%") && r.recommendations.get(0).contains("75%"),
-                r.recommendations.get(0));
+        // The tips follow the weaknesses, which carry the numbers
+        assertEquals("60%", charge.valueText.english());
+        assertEquals("75%", charge.targetText.english());
+        assertEquals(List.of("attack_charge.intermediate", "retotem.intermediate", "consistency.intermediate"),
+                Tips.of(r));
     }
 
     @Test
@@ -249,11 +252,10 @@ class TierReviewTest {
     void comboFighterIsNotToldToLandCrits() {
         PlayerReview combo = reviewWithoutCrits(0.8, 5);
         assertTrue(metrics(combo.weaknesses).contains("mechanics"), "still a weakness, only the tip differs");
-        assertTrue(combo.recommendations.stream().noneMatch(a -> a.contains("crit")), combo.recommendations.toString());
+        assertFalse(Tips.has(combo, "crits"), Tips.of(combo).toString());
 
         PlayerReview other = reviewWithoutCrits(0.2, 2);
-        assertTrue(other.recommendations.stream().anyMatch(a -> a.contains("Land more crits")),
-                other.recommendations.toString());
+        assertTrue(Tips.has(other, "crits"), Tips.of(other).toString());
     }
 
     /** Both panels of the menu, and the tips, quote one metric: rounding to 0.625 first would make 62.47% a 63%. */
@@ -266,7 +268,8 @@ class TierReviewTest {
         DossierView v = DossierView.of(p, r, c);
         assertEquals("62%", shown(v, "defense"));
         assertEquals("62%", v.weaknesses().get(0).value().english());
-        assertTrue(r.recommendations.stream().anyMatch(t -> t.startsWith("Defense 62%")), r.recommendations.toString());
+        assertEquals("62%", r.weaknesses.get(0).valueText.english(), "what chat and menus quote");
+        assertTrue(Tips.has(r, "defense"), Tips.of(r).toString());
         assertEquals(0.625, r.weaknesses.get(0).value, 1e-9, "the JSON keeps three decimals");
 
         for (int i = 0; i <= 1000; i++) {

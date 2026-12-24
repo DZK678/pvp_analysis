@@ -968,6 +968,8 @@ public final class PvpScenarios {
             h.assertTrue(a.containerMenu == menu && menu.display() == display, "the menu stays open");
             h.assertTrue(menu.getSlot(47).getItem().hasFoil(), "mace is selected");
             h.assertFalse(menu.getSlot(45).getItem().hasFoil(), "overall no longer is");
+            h.assertTrue(menu.getSlot(30).getItem().is(Items.MACE), "the mace tab has its techniques row");
+            h.assertTrue(menu.getSlot(31).getItem().is(Items.GRAY_STAINED_GLASS_PANE), "and no spear row");
             // The client believed it had picked the button up: it is told what is really there
             ItemStack resent = null;
             for (ClientboundContainerSetSlotPacket p : sent(a, ClientboundContainerSetSlotPacket.class)) {

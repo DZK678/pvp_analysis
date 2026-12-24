@@ -237,7 +237,9 @@ public final class PvpAnalysis {
         // Copied on the calling thread: the profile keeps changing while history is read
         PlayerProfile copy = kit != null ? KitStats.project(profile, kit, c)
                 : StorageManager.GSON.fromJson(StorageManager.GSON.toJson(profile), PlayerProfile.class);
-        PlayerReview review = PlayerReviewAnalyzer.analyze(copy, c);
+        // Worked out from the full profile: the projection of a kit no longer knows it
+        PvpTier overallTier = kit == null ? null : PlayerReviewAnalyzer.coachingTier(profile, c);
+        PlayerReview review = PlayerReviewAnalyzer.analyze(copy, kit, overallTier, c);
         DossierBuilder.Kits kits = kit != null ? DossierBuilder.Kits.only(kit, copy, c)
                 : DossierBuilder.Kits.summary(copy, c);
         return storage.fightsSince(profile.uuid, now - days * DAY).thenApply(fights -> {

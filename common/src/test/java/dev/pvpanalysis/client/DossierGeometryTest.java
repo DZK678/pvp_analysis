@@ -200,6 +200,24 @@ class DossierGeometryTest {
     }
 
     @Test
+    void unplayedKitsGetATabOnlyWhenAllSevenFit() {
+        boolean[] played = {true, false, true, false, false, true, false};
+        int needed = DossierGeometry.tabs(SHORT, 444).get(6).end();
+        DossierGeometry.Strip all = DossierGeometry.strip(SHORT, played, needed);
+        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6), all.tabs());
+        assertEquals(DossierGeometry.tabs(SHORT, needed), all.spans());
+
+        DossierGeometry.Strip some = DossierGeometry.strip(SHORT, played, needed - 1);
+        assertEquals(List.of(0, 2, 5), some.tabs(), "only the played ones");
+        assertEquals(DossierGeometry.tabs(new int[]{39, 27, 66}, needed - 1), some.spans());
+        assertInside(some.spans(), needed - 1);
+
+        // The played ones do not fit either: the pager
+        DossierGeometry.Strip none = DossierGeometry.strip(LONG, played, 288);
+        assertTrue(none.tabs().isEmpty() && none.spans().isEmpty());
+    }
+
+    @Test
     void pagerWrapsAround() {
         assertEquals(1, DossierGeometry.wrap(0 + 1, 7));
         assertEquals(0, DossierGeometry.wrap(6 + 1, 7));
