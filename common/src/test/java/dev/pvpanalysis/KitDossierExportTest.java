@@ -1,5 +1,6 @@
 package dev.pvpanalysis;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.pvpanalysis.core.Notifier;
@@ -12,8 +13,10 @@ import dev.pvpanalysis.core.model.Hit;
 import dev.pvpanalysis.core.model.ItemInfo;
 import dev.pvpanalysis.core.model.PlayerProfile;
 import dev.pvpanalysis.core.model.PlayerSnapshot;
+import dev.pvpanalysis.core.rating.PvpTier;
 import dev.pvpanalysis.core.review.SparReport;
 import dev.pvpanalysis.core.text.Msg;
+import dev.pvpanalysis.core.text.Texts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,6 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -131,6 +135,23 @@ class KitDossierExportTest {
         assertEquals(2, d.get("fights_to_rank").getAsInt());
         assertTrue(d.getAsJsonObject("overall_style").getAsJsonObject("coefficients").get("mace").getAsDouble() > 0.9);
         assertFalse(Files.exists(dir.resolve("data/dossiers/" + A + "_7d.json")), "the general one is not touched");
+    }
+
+    /** The overall tier comes from the full profile: the projection of a kit no longer knows it. */
+    @Test
+    void kitDossierIsCoachedAtTheOverallTier() throws Exception {
+        core.storage.profile(A).skill = PvpTier.LT2.threshold(core.config.get());
+        JsonObject d = export(CombatKit.MACE);
+        assertEquals("UNRANKED", d.get("tier").getAsString(), "of the kit");
+        List<String> lines = d.getAsJsonArray("recommendations").asList().stream().map(JsonElement::getAsString)
+                .toList();
+        List<String> tips = Texts.ADVICE_TIPS.entrySet().stream()
+                .filter(e -> lines.stream().anyMatch(l -> l.endsWith(": " + e.getValue().english())))
+                .map(Map.Entry::getKey).toList();
+        assertFalse(tips.isEmpty(), lines.toString());
+        assertTrue(tips.stream().noneMatch(k -> k.contains(".beginner") || k.contains(".intermediate")),
+                tips.toString());
+        assertTrue(tips.stream().anyMatch(k -> k.contains(".advanced")), tips.toString());
     }
 
     @Test

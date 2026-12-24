@@ -33,7 +33,7 @@ public record KitDossiers(DossierView overall, List<KitTab> kits, String selecte
     }
 
     public static KitDossiers of(PlayerProfile profile, PvpConfig c, String selected) {
-        PvpTier overallTier = PvpTier.of(profile, c);
+        PvpTier overallTier = PlayerReviewAnalyzer.coachingTier(profile, c);
         List<KitTab> kits = new ArrayList<>();
         for (CombatKit kit : CombatKit.values()) {
             PlayerProfile p = KitStats.project(profile, kit, c);

@@ -50,6 +50,7 @@ class TranslationCatalogTest {
         out.addAll(Texts.KIT_NAMES.values());
         out.addAll(Texts.CONFIDENCE_NAMES.values());
         out.addAll(Texts.KIT_HINTS.values());
+        out.addAll(Texts.ADVICE_TIPS.values());
         return out;
     }
 
@@ -146,17 +147,17 @@ class TranslationCatalogTest {
 
     @Test
     void healAdviceAllowsAGoldenAppleAtFullHealth() throws Exception {
-        String key = Texts.ADVICE_HEAL.key();
-        assertTrue(lang("en_us").get(key).getAsString().contains("A gapple before a trade is fine"));
-        assertTrue(lang("uk_ua").get(key).getAsString().contains("Яблуко перед розміном — це нормально"));
-        assertTrue(Texts.ADVICE_HEAL.of("27%", "63%").english().startsWith("Useful heals 27%, need 63%. "));
+        Text tip = Texts.ADVICE_TIPS.get("heal_efficiency.beginner");
+        assertTrue(lang("en_us").get(tip.key()).getAsString().contains("One gapple before a trade is fine"));
+        assertTrue(lang("uk_ua").get(tip.key()).getAsString().contains("Яблуко перед розміном не шкодить"));
+        assertTrue(Texts.ADVICE_LINE.of(Texts.METRIC_HEAL_EFFICIENCY.of(), tip.of()).english()
+                .startsWith("Heal efficiency: One gapple before a trade is fine. "));
     }
 
     @Test
     void messagesFormatTheirFallback() {
-        Msg msg = Texts.ADVICE_MECHANICS.of(Msg.literal("40%"), Msg.literal("70%"),
-                Texts.ADVICE_MECHANICS_CRITS.of("20%"));
-        assertEquals("Mechanics 40%, need 70%. Land more crits: hit on the way down from a jump. "
+        Msg msg = Texts.ADVICE_LINE.of(Texts.METRIC_MECHANICS.of(), Texts.ADVICE_TIPS.get("crits.beginner").of("20%"));
+        assertEquals("Mechanics: Land more crits: jump and hit on the way down, without sprinting. "
                 + "Your crit rate is 20%.", msg.english());
         assertEquals("100%", Msg.literal("100%").english(), "literals are not formatted");
         assertEquals("3 ticks", Texts.TICKS.of(3).english());

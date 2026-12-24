@@ -238,7 +238,7 @@ public final class PvpAnalysis {
         PlayerProfile copy = kit != null ? KitStats.project(profile, kit, c)
                 : StorageManager.GSON.fromJson(StorageManager.GSON.toJson(profile), PlayerProfile.class);
         // Worked out from the full profile: the projection of a kit no longer knows it
-        PvpTier overallTier = kit == null ? null : PvpTier.of(profile, c);
+        PvpTier overallTier = kit == null ? null : PlayerReviewAnalyzer.coachingTier(profile, c);
         PlayerReview review = PlayerReviewAnalyzer.analyze(copy, kit, overallTier, c);
         DossierBuilder.Kits kits = kit != null ? DossierBuilder.Kits.only(kit, copy, c)
                 : DossierBuilder.Kits.summary(copy, c);
