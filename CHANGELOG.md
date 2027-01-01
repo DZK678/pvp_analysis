@@ -18,6 +18,7 @@ First public release, for Minecraft 1.21.1 on Fabric and NeoForge. Install it on
 - Coaching review with strengths, weaknesses against the next tier and tips that depend on your tier and kit.
 - Training spars with a full report and no effect on ratings.
 - Technique detection for maces, spears, elytra, shields, crystals and more.
+- Spears of backport mods such as Barched and Vanilla Backport are recognised without any setup, by their id or by the item tag `#minecraft:spears`.
 - JSON fight history, player dossiers and an optional webhook.
 - Anonymous dataset export (version 5) with latency, swing accuracy and hit distance diagnostics for calibration.
 - English, and Ukrainian for players who have the mod.

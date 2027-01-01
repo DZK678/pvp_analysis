@@ -689,6 +689,24 @@ public final class PvpScenarios {
         h.assertTrue(h.getLevel().getBlockState(web).is(Blocks.COBWEB), "cobweb should be placed");
     }
 
+    /** The game tests put the breeze rod into {@code #minecraft:spears}, as a backport does with its spears. */
+    public static void taggedSpear(GameTestHelper h) {
+        ServerPlayer a = join(h, 3.5, 4.5);
+        ServerPlayer b = join(h, 5.5, 4.5);
+        a.getInventory().setItem(0, new ItemStack(Items.BREEZE_ROD));
+        h.runAtTickTime(READY, () -> {
+            face(a, b);
+            a.attack(b);
+        });
+        h.runAtTickTime(READY + 5, () -> fallOutOfWorld(b));
+        h.runAtTickTime(READY + 8, () -> {
+            equal(h, "spear hits", 1, lastFight(b).participant(a.getUUID()).spearHits);
+            quit(a);
+            quit(b);
+            h.succeed();
+        });
+    }
+
     /** Pushed the way the Lunge enchantment of backports does it. */
     public static void spearLunge(GameTestHelper h) {
         ServerPlayer a = join(h, 3.5, 4.5);

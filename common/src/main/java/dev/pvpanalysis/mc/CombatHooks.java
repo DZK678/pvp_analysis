@@ -90,7 +90,10 @@ public final class CombatHooks {
     private static final int KNOCKBACK_TICKS = 20;
     /** Moving further than this in one tick is a teleport, not speed. */
     private static final double MAX_STEP = PositionHistory.MAX_STEP;
-    /** Items in this tag are spears, whatever their id; empty by default, for datapacks and backport mods. */
+    /**
+     * Items in this tag are spears, whatever their id. By default it only includes the optional vanilla tag
+     * {@code #minecraft:spears}, which backport mods may fill; data packs can add more.
+     */
     public static final TagKey<Item> SPEARS =
             TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "spears"));
     private static final EquipmentSlot[] ARMOR_SLOTS =

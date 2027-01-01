@@ -359,7 +359,7 @@ New style tags: `elytra_mace`, `spear_specialist`, `shield_parry`, `fast_retotem
 
 ### Spears
 
-Minecraft 1.21.1 has no spear, but backport mods add one. An item counts as a spear if its id matches `spearItemPatterns` or if it is in the item tag `#pvp_analysis:spears`. The defaults cover the vanilla spears of 1.21.11+ and the usual backport names, such as `somemod:spear` or `somemod:iron_spear`. For other names, add a pattern:
+Minecraft 1.21.1 has no spear, but backport mods add one. An item counts as a spear if its id matches `spearItemPatterns` or if it is in the item tag `#pvp_analysis:spears`, which includes the vanilla tag `#minecraft:spears` when a backport adds it. The defaults cover the vanilla spears of 1.21.11+ and the usual backport names, such as `somemod:spear` or `somemod:iron_spear`. For other names, add a pattern:
 
 ```
 /pvp config spearItemPatterns minecraft:*_spear,*:spear,*:*_spear,somemod:*_lance
@@ -373,7 +373,7 @@ Or add the items to the tag in a datapack, in `data/pvp_analysis/tags/item/spear
 
 Spear hits are recognised even when a mod uses its own damage type for them, as long as the damage comes straight from the player. Enchantments and data components don't matter.
 
-What counts (checked against Barched 0.0.12, which adds `minecraft:netherite_spear`):
+What counts (checked against Barched 0.0.12 and Vanilla Backport 1.2.2, which both add `minecraft:netherite_spear`):
 
 - **Jab** (left click): always counts as a spear hit. It is a `spear_jab` from `spearJabMinDistance` blocks, and a `spear_charge` too from `spearChargeMinSpeed`.
 - **Charge** (right click held), from either hand: always a `spear_charge`. The backport itself decides how fast you must be moving to deal damage.
